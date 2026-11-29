@@ -1,0 +1,113 @@
+# OkLoop 设计文档
+
+> Slogan：你的个人数字化Loop引擎。
+> 本文档是 OkLoop 的设计源，由 OkLoop 持续维护。仓库路径：`docs/DESIGN.md`；资料库笔记与本文同步更新。
+> 最后更新：2026-11-18（Asia/Shanghai）
+
+仓库：[shuzheng/okloop](https://github.com/shuzheng/okloop)
+本机路径：Mac mini `~/git/github/okloop`
+
+## 定位
+
+OkLoop 是一个 Local-first（本地优先）的个人工作台与自动化调度引擎。它作为 okbot（个人助手前端）的坚实后盾，负责接收并处理来自各类终端与碎片化灵感的海量多源数据。
+
+通过统一的 Schema 设计将散乱的信息流聚合于本地 SQLite（基于 WAL 与 FTS5 全文检索），并利用 Agent Work Loop 机制，将原始事件转化为可执行任务。在这里，数据不再是孤岛：通过实体关联、HITL（人在回路）审批以及 Multi-agent 协同，OkLoop 不仅帮你沉淀个人经验，更在每日的自动化循环中完成“采集-分析-执行-自进化”的完美闭环。
+
+执行交给 OkBot，闭环交给 OkLoop。
+
+## 已确认的架构决策
+
+### 存储
+
+- 主存储是本地 SQLite：开启 WAL、FTS5，向量扩展可选。
+- JSONL 不当主库。它只适合作为采集器的原始落盘或外部导入缓冲，再 ETL 进 SQLite。
+- 任务状态、游标、关联查询和全文检索都在 SQLite 中完成，以保证一致性和可检索性。
+
+### 对外边界
+
+- 对别人只开放采集器 Skill：自行编写采集规则和采集逻辑，但必须按统一规范入库。
+- 不提供面向使用者的 CLI，避免下载和安装门槛。
+- Loop、消化游标、任务生成、HITL 审批和派发均不对外开放，留在 OkLoop 内部。
+
+### 入库库
+
+- 提供 Python 包（如 `okloop`）中的极薄入库库，核心 API 为 `ingest(event)`。
+- 库负责校验字段、写入 SQLite，并拒绝不合规数据。采集器 Skill 只调用该函数，不直接写表。
+- Skill 的外部依赖是这个库，不是命令行工具。
+- 如需 CLI，仅作为该库的可选包装，供自己调试使用，不是对外入口。
+
+### 运行时
+
+- 不从零自研运行时。
+- 数据层自研：SQLite、入库规范、`ingest()`、游标、任务表、Loop 调度。
+- 采集器与 Loop 以 DeepSeek Harness 插件形式运行；库仍然直接写本地 SQLite。
+
+### Skill 拆分
+
+- 采集器 Skill 只负责如何采集、按规范入库；最多附带事件类型、优先级等元数据，不包含分析和执行逻辑。
+- 分析与执行做成独立 Skill，由 Loop 按增量事件类型加载并派发。
+- 多个采集来源可以共用同一种分析/执行 Skill。
+
+## 一、采集器 (Skills)
+
+- [x] ① 企信消息 (沟通)
+- [x] ② 电脑事件 + 终端历史
+- [x] ③ 浏览器记录 (标题 网址 时间 操作)
+- [x] ④ GitLab 事件 (过滤非 Master)
+- [x] ⑤ Agent 对话历史
+- [ ] ⑥ TAPD / 告警工单 / 巡检工单 / Bug / 会议 / 审批 / 回执 / 公众号 / 提醒
+- [ ] ⑦ Todo + 提醒事项 + 日历 + 备忘 + OKR + 打卡 + 过程追踪 + App通知
+- [ ] ⑧ 知识库: 转载 + 文件(夹) + 其他文件平台(飞书...) + 剪贴板 + RSS + 收藏夹(网页)
+- [ ] ⑨ 邮件 / 短信 / 其他IM (微信, 钉钉...)
+- [ ] ⑩ 随手记 (口头聊, 灵感)
+
+### 备注说明
+
+- 每个采集器脚本化筛选数据，按规范入库。有每种事件的执行方案，各数据优先级，关联关系等。执行方案落在独立的分析/执行 Skill 中，不写在采集器内。
+- 数据分析方法 (何时 ETL)：包括交付流程、定时脚本入库。可指定由 DeepSeek Harness 执行。
+
+## 二、存储 (SQLite) 与入库规范
+
+DDL 见 `docs/schema.sql`。v1 只建三张核心表：`events`、`tasks`、`cursors`，另加 `events_fts` 做全文检索。实体关联、向量检索留到后续版本。
+
+### 约定
+
+- 开启 WAL、外键，时间一律存 UTC 毫秒。
+- `ingest(event)` 只写 `events`（含校验、去重、FTS 同步）。`tasks` 与 Loop 游标由内部维护，采集器不能写。
+- 必填：`source`、`source_event_id`、`title`、`occurred_at`、`raw_json`。`event_type` 缺省等于 `source`；`content`、`url`、`priority` 可选。
+- 幂等键是 `(source, source_event_id)`：同一条再 ingest 则更新而不是重复插入。
+
+### events
+
+采集器入库的唯一位置。`source` 标识采集器，`event_type` 供 Loop 按类型加载分析/执行 Skill。
+
+### tasks
+
+Loop 从增量事件生成任务。一条事件可以对应多条任务。`event_id` 在事件被删除时置空，保留任务历史。
+
+状态机：`pending` → `running` → `succeeded` / `failed`；需要人工时进入 `waiting_hitl`，审批通过变为 `approved`（下轮继续），拒绝为 `rejected`。也可 `cancelled`。审批与后续执行都用同一个任务 `id`。`trace_id` 贯穿派发与回写。
+
+### cursors
+
+记录进度。`kind=loop` 是消化游标（按 `event_type` 记录最后处理的事件）；`kind=ingest` 可选，供采集器保存自己的采集进度。主键形如 `loop:gitlab.merge_request`。
+
+## 三、Agent Work (Loop Skill)
+
+1. 定时分析增量数据生成任务
+2. 定时执行任务 (按类型派发)并回写任务表
+3. 需要 HITL 时：发通知、更新任务待办状态 (有审批结果更新为已审批，下轮继续，审批时有任务ID对应)
+4. 控制台 (可视化 + 人工操作)
+5. 生成日报 / 周报 / 工作流水时间线回放
+6. 集成 `octo-runtime` (多渠道派活)
+7. 集成 `channel-gateway` (多渠道通知)
+
+### 核心逻辑
+
+按增量数据类型加载对应的分析/执行 Skill 进行操作、记录数据消化进度游标、不干具体工作。
+
+## 四、执行任务 Agent(s)
+
+1. 开发小队 (基于 Multica)
+2. 个人经验沉淀
+3. 自进化
+4. 生成建议
