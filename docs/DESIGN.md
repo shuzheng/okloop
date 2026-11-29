@@ -2,7 +2,7 @@
 
 > Slogan：你的个人数字化Loop引擎。
 > 本文档是 OkLoop 的设计源，由 OkLoop 持续维护。仓库路径：`docs/DESIGN.md`；资料库笔记与本文同步更新。
-> 最后更新：2026-11-18（Asia/Shanghai）
+> 最后更新：2026-11-29（Asia/Shanghai）
 
 仓库：[shuzheng/okloop](https://github.com/shuzheng/okloop)
 本机路径：Mac mini `~/git/github/okloop`
@@ -26,7 +26,7 @@ OkLoop 是一个 Local-first（本地优先）的个人工作台与自动化调�
 ### 对外边界
 
 - 对别人只开放采集器 Skill：自行编写采集规则和采集逻辑，但必须按统一规范入库。
-- 不提供面向使用者的 CLI，避免下载和安装门槛。
+- 对外产品入口是 `okloop` 命令：`npm install -g @shuzheng/okloop` 只把该命令放到 PATH。详见「五、产品入口与本地运行时」。
 - Loop、消化游标、任务生成、HITL 审批和派发均不对外开放，留在 OkLoop 内部。
 
 ### 入库库
@@ -34,7 +34,7 @@ OkLoop 是一个 Local-first（本地优先）的个人工作台与自动化调�
 - 提供 Python 包（如 `okloop`）中的极薄入库库，核心 API 为 `ingest(event)`。
 - 库负责校验字段、写入 SQLite，并拒绝不合规数据。采集器 Skill 只调用该函数，不直接写表。
 - Skill 的外部依赖是这个库，不是命令行工具。
-- 如需 CLI，仅作为该库的可选包装，供自己调试使用，不是对外入口。
+- 面向使用者的 CLI 是独立的产品入口，不是入库库的调试包装。详见「五、产品入口与本地运行时」。
 
 ### 运行时
 
@@ -111,3 +111,14 @@ Loop 从增量事件生成任务。一条事件可以对应多条任务。`event
 2. 个人经验沉淀
 3. 自进化
 4. 生成建议
+
+## 五、产品入口与本地运行时
+
+OkLoop 分为三层：CLI、Daemon、UI。
+
+- 用户通过 `npm install -g @shuzheng/okloop` 安装。这条命令只把 `okloop` 放到 PATH，并不单独充当运行时。
+- Daemon 才是实际运行时。`okloop start` 拉起 daemon，并打开本机网页；关闭浏览器不会停止 daemon，只有 `okloop stop` 才会停止。
+- 数据目录默认是 `~/.okloop`，可用环境变量 `OKLOOP_HOME` 或 `--home` 指向其他位置。
+- `okloop init` 负责初始化数据目录，可重复执行，且不得覆盖已有数据。
+- 本机 API 只监听 `127.0.0.1:18760`，不绑定到公网地址。除探活（health / liveness）接口外，请求必须携带令牌。
+- 允许 daemon 自己提供的本机网页访问该 API；拒绝其他网站。若需要从其他设备访问，只能由用户自行建立隧道，而不是把端口暴露到公网。
