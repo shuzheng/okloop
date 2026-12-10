@@ -2,7 +2,7 @@
 
 > Slogan：你的个人数字化Loop引擎。
 > 本文档是 OkLoop 的设计源，由 OkLoop 持续维护。仓库路径：`docs/DESIGN.md`；资料库笔记与本文同步更新。
-> 最后更新：2026-11-29（Asia/Shanghai）
+> 最后更新：2026-12-10（Asia/Shanghai）
 
 仓库：[shuzheng/okloop](https://github.com/shuzheng/okloop)
 本机路径：Mac mini `~/git/github/okloop`
@@ -122,3 +122,25 @@ OkLoop 分为三层：CLI、Daemon、UI。
 - `okloop init` 负责初始化数据目录，可重复执行，且不得覆盖已有数据。
 - 本机 API 只监听 `127.0.0.1:18760`，不绑定到公网地址。除探活（health / liveness）接口外，请求必须携带令牌。
 - 允许 daemon 自己提供的本机网页访问该 API；拒绝其他网站。若需要从其他设备访问，只能由用户自行建立隧道，而不是把端口暴露到公网。
+
+## 六、数据管道
+
+数据按三层流动。
+
+1. Receiver：只收数据，包括各类数据采集和实时事件通知。不分析、不执行。
+2. Loop：由 AI 处理数据。按增量读取收到的数据，判断是否该做、生成待办，并在允许时执行。新任务默认先写入任务表，等待确认；用户指定为自动的类型才直接执行。
+3. Exporter：把结果送出本系统，例如通知、同步到其他工具、导出文件。只在本机完成的执行走 Loop；需要交到外部系统时才走 Exporter。
+
+去重、过滤、补字段、归档这类处理，在客户端用户生成数据时完成，不属于 OkLoop 的职责。
+
+顺序是：Receiver 收 → Loop 思考并执行 → 需要外送时再交给 Exporter。
+
+### 数据格式
+
+- 数据格式采用 OpenTelemetry，只把它当数据格式，不用它的 Collector 做运行时。
+- 运行时仍是本机 Daemon。主存储仍是本地 SQLite。
+
+### 准入认证
+
+- 准入认证放在 Receiver 入口。
+- 来源未通过校验的数据不入库，后续 Loop、Exporter 都接触不到它。
