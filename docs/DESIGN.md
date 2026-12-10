@@ -68,7 +68,7 @@ OkLoop 是一个 Local-first（本地优先）的个人工作台与自动化调�
 
 ## 二、存储 (SQLite) 与入库规范
 
-DDL 见 `docs/schema.sql`。v1 只建三张核心表：`events`、`tasks`、`cursors`，另加 `events_fts` 做全文检索。实体关联、向量检索留到后续版本。
+DDL 见 `docs/schema.sql`。v1 核心表：`events`、`tasks`、`cursors`，另加 `events_fts` 做全文检索，以及记录人工操作的 `audit-log`。实体关联、向量检索留到后续版本。
 
 ### 约定
 
@@ -87,9 +87,22 @@ Loop 从增量事件生成任务。一条事件可以对应多条任务。`event
 
 状态机：`pending` → `running` → `succeeded` / `failed`；需要人工时进入 `waiting_hitl`，审批通过变为 `approved`（下轮继续），拒绝为 `rejected`。也可 `cancelled`。审批与后续执行都用同一个任务 `id`。`trace_id` 贯穿派发与回写。
 
+人工介入：
+
+- 最终态是 `succeeded`、`failed`、`rejected`、`cancelled`。对最终态的任务点了重新执行，任务状态变成 `pending`。
+- 人工对 `waiting_hitl` 任务可以点 `approved`、`rejected` 或 `cancelled`。`approved` 只表示 `waiting_hitl` 被人工点了通过。
+
 ### cursors
 
 记录进度。`kind=loop` 是消化游标（按 `event_type` 记录最后处理的事件）；`kind=ingest` 可选，供采集器保存自己的采集进度。主键形如 `loop:gitlab.merge_request`。
+
+### audit-log
+
+记录人工操作。
+
+- 人工对系统配置的增、删、改。
+- 人工对 `waiting_hitl` 任务点了 `approved`、`rejected`、`cancelled`。
+- 人工对最终态任务点了重新执行。
 
 ## 三、Agent Work (Loop Skill)
 
