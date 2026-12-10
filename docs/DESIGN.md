@@ -91,6 +91,9 @@ Loop 从增量事件生成任务。一条事件可以对应多条任务。`event
 
 - 最终态是 `succeeded`、`failed`、`rejected`、`cancelled`。对最终态的任务点了重新执行，任务状态变成 `pending`。
 - 人工对 `waiting_hitl` 任务可以点 `approved`、`rejected` 或 `cancelled`。`approved` 只表示 `waiting_hitl` 被人工点了通过。
+- 需要自动执行的新任务，默认状态是 `pending`。
+- 需要人工确认的新任务，进入 `waiting_hitl`。
+- 自动执行的任务在中途遇到不确定时，进入 `waiting_hitl`，并更新任务内容。人工确认后变为 `approved`，下轮继续执行。
 
 ### cursors
 
