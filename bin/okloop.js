@@ -39,6 +39,7 @@ async function main() {
     return output({
       ok: true,
       commands: [
+        'core RESOURCE.ACTION [ID] [--json JSON | --stdin] [--yes]',
         'init',
         'start [--port 3210] [--foreground]',
         'stop',
@@ -89,6 +90,7 @@ async function main() {
         overlap: ['skip', 'parallel'],
         enabledByDefault: false,
       },
+      core: require('../lib/actions.json'),
       ...model.schema,
     })
   if (
@@ -98,6 +100,25 @@ async function main() {
     (['create', 'list'].includes(action) && id)
   )
     throw Error('多余参数')
+  if (key === 'core') {
+    if (
+      !action ||
+      dry ||
+      filter ||
+      port ||
+      limit ||
+      offset ||
+      revision ||
+      foreground ||
+      asyncRun ||
+      (stdin && json)
+    )
+      throw Error('使用 core RESOURCE.ACTION [ID] [--json JSON | --stdin]')
+    if (action.endsWith('.delete') && !yes) throw Error('删除需要 --yes')
+    const send = await require('../lib/runtime').serviceCall(home, 'core')
+    const data = stdin || json ? parse(stdin ? fs.readFileSync(0, 'utf8') : json) : {}
+    return output({ ok: true, data: await send({ action, id, data }) })
+  }
   const managed = ['agents', 'jobs'].includes(key)
   if (asyncRun && !(managed && action === 'run')) throw Error('仅 agents run 和 jobs run 支持 --async')
   if (managed) {
