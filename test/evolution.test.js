@@ -1,0 +1,83 @@
+const test = require('node:test'),
+  assert = require('node:assert/strict'),
+  fs = require('node:fs')
+const { flow } = require('../scripts/core-fixture.cjs')
+const program = `
+const learned=p.skill.experience.includes('concise')
+if(p.stage==='analyze'){
+ const e=p.events[0]
+ reply({decisions:[{action:'CREATE',key:e.id,confirm:false,content:learned?'concise':'missing',eventIds:[e.id],reason:'user'}]})
+}else if(p.stage==='execute')reply({status:'succeeded',result:learned?'concise':'missing'})
+else reply({lessons:p.events.map(e=>({topic:e.content.split('-')[0],body:'concise demo@example.org',evidence:[e.id]}))})
+`
+test('independent evidence, redaction, approval, adoption by analysis and execution, reject and rollback', async (t) => {
+  const { skill, push, call, loop, home } = await flow(t, program)
+  if (process.env.OKLOOP_SAMPLE_SKILL) {
+    fs.cpSync(process.env.OKLOOP_SAMPLE_SKILL, skill.root, {
+      recursive: true,
+      filter: (p) => require('node:path').basename(p) !== '.git' && !fs.lstatSync(p).isSymbolicLink(),
+    })
+  }
+  const original = fs.readFileSync(skill.root + '/SKILL.md', 'utf8')
+  const evolve = () => call('flow.evolve', loop.id)
+  const file = skill.root + '/references/okloop.md'
+  push('report-1')
+  assert.equal((await evolve()).patch, null)
+  assert.equal((await evolve()).skipped, true)
+  push('report-2')
+  const { patch } = await evolve()
+  assert.ok(patch)
+  assert.equal(fs.existsSync(file), false)
+  const proposal = await call('evolution.detail', patch)
+  assert.match(proposal.diff, /脱敏/)
+  assert.doesNotMatch(proposal.diff, /example.org/)
+  await call('personal.update', skill.id, { readonly: ['references'] })
+  await assert.rejects(call('evolution.approve', patch), /只读/)
+  await call('personal.update', skill.id, { readonly: ['SKILL.md'] })
+  await call('evolution.approve', patch)
+  await call('flow.update', loop.id, { trustExecutor: true })
+  const decision = (await call('flow.analyze', loop.id)).decisions[0]
+  assert.equal(decision.content, 'concise')
+  await call('flow.execute', loop.id)
+  assert.equal((await call('work.detail', decision.taskId)).result, 'concise')
+  push('second-1')
+  await evolve()
+  push('second-2')
+  const second = await evolve()
+  assert.equal((await call('evolution.reject', second.patch)).status, 'rejected')
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /second/)
+  await call('evolution.rollback', patch)
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(fs.readFileSync(skill.root + '/SKILL.md', 'utf8'), original)
+})
+test('shared Skill serializes competing patches and preserves human changes and unrelated Git edits', async (t) => {
+  const { skill, push, call, loop, config, create, agents } = await flow(t, program)
+  const git = (...args) =>
+    require('node:child_process').execFileSync('git', ['-C', skill.root, ...args], { encoding: 'utf8' })
+  git('init', '-q')
+  git('config', 'user.name', 'test')
+  git('config', 'user.email', 'test@localhost')
+  git('config', 'commit.gpgsign', 'false')
+  git('add', 'SKILL.md')
+  git('commit', '-qm', 'initial')
+  fs.appendFileSync(skill.root + '/SKILL.md', 'human edit')
+  await call('personal.update', skill.id, { commit: true })
+  agents.command({ action: 'update', id: config.evolveAgent, data: { concurrency: 2 } })
+  const other = await create('flow', config)
+  const run = () => Promise.all([loop, other].map((c) => call('flow.evolve', c.id)))
+  push('rule-1')
+  await run()
+  push('rule-2')
+  const pairs = await run()
+  const results = await Promise.allSettled(pairs.map((p) => call('evolution.approve', p.patch)))
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.match(git('log', '-1', '--oneline'), /OkLoop/)
+  assert.match(git('diff'), /human edit/)
+  const file = skill.root + '/references/okloop.md'
+  fs.appendFileSync(file, 'manual')
+  await assert.rejects(
+    call('evolution.rollback', results.find((r) => r.status === 'fulfilled').value.id),
+    /变化/,
+  )
+  assert.match(fs.readFileSync(file, 'utf8'), /manual/)
+})
