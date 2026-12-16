@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 'use strict'
-const fs = require('node:fs'),
-  path = require('node:path'),
-  os = require('node:os'),
-  http = require('node:http')
+const fs = require('node:fs')
+const {control}=require('../lib/runtime')
+process.umask(0o077)
 const model = require('../docs/model.js')
 const args = process.argv.slice(2)
 const output = (value) => console.log(JSON.stringify(value))
@@ -21,65 +20,6 @@ function parse(body) {
   }
 }
 const {open, resolveHome} = require('../lib/store')
-function serve(store, port) {
-  let latest = null
-  const assets = { '/': 'workbench.html', '/model.js': 'model.js', '/management.js': 'management.js' }
-  const server = http.createServer(async (req, res) => {
-    const send = (code, data) => {
-      res.writeHead(code, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(data))
-    }
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('X-Frame-Options', 'DENY')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    if (req.headers.host !== '127.0.0.1:' + server.address().port)
-      return send(403, { error: 'invalid host' })
-    try {
-      if (req.method === 'GET' && Object.hasOwn(assets, req.url)) {
-        res.setHeader(
-          'Content-Type',
-          req.url === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
-        )
-        return res.end(fs.readFileSync(path.join(__dirname, '../docs', assets[req.url])))
-      }
-      if (req.method === 'GET' && req.url === '/api/revision')
-        return send(200, { revision: store.state().revision })
-      if (req.url === '/api/live' && req.method === 'GET') {
-        if (!latest || latest.revision !== store.state().revision)
-          return send(404, { error: '暂无预览快照，使用 snapshot 读取持久化数据' })
-        return send(200, latest)
-      }
-      if (!['/api/state', '/api/live'].includes(req.url)) return send(404, { error: 'not found' })
-      if (req.method === 'GET') return send(200, store.state())
-      if (
-        req.method !== 'POST' ||
-        req.headers.origin !== 'http://' + req.headers.host ||
-        req.headers['content-type'] !== 'application/json'
-      )
-        return send(403, { error: 'invalid origin or content type' })
-      let raw = ''
-      req.setEncoding('utf8')
-      for await (const chunk of req) {
-        raw += chunk
-        if (raw.length > 1000000) throw Error('请求过大')
-      }
-      if (req.url === '/api/live') {
-        const { revision, loops } = parse(raw)
-        latest = { revision, loops, capturedAt: new Date().toISOString() }
-        return send(200, { ok: true })
-      }
-      const { requests, revision } = parse(raw)
-      if (!Number.isInteger(revision)) throw Error('缺少版本')
-      send(200, store.write(requests, revision))
-    } catch (e) {
-      send(400, { error: e.message })
-    }
-  })
-  server.on('error', fail)
-  server.listen(+port, '127.0.0.1', () =>
-    output({ ok: true, url: 'http://127.0.0.1:' + server.address().port, simulation: true }),
-  )
-}
 async function main() {
   const help = option('help', true),
     dry = option('dry-run', true),
@@ -91,6 +31,7 @@ async function main() {
     filter = option('where')
   const limit = option('limit'),
     offset = option('offset')
+  const foreground=option('foreground',true)
   const home = resolveHome(option('home'))
   const [key, action, id, ...extra] = args
   if (help || !key || ['help', 'schema'].includes(key))
@@ -98,7 +39,8 @@ async function main() {
       ok: true,
       commands: [
         'init',
-        'start [--port 3210]',
+        'start [--port 3210] [--foreground]',
+        'stop','restart',
         'status',
         'snapshot',
         'settings get | settings update --json JSON',
@@ -117,23 +59,26 @@ async function main() {
     })
   if (
     extra.length ||
-    (['status', 'init', 'start', 'snapshot', 'batch'].includes(key) && action) ||
+    (['status', 'init', 'start','stop','restart','live', 'snapshot', 'batch'].includes(key) && action) ||
     (['create', 'list'].includes(action) && id)
   )
     throw Error('多余参数')
-  if (key === 'live') {
-    if (port && !/^\d+$/.test(port)) throw Error('无效端口')
-    const response = await fetch('http://127.0.0.1:' + (port || 3210) + '/api/live', {
-      redirect: 'error',
-      signal: AbortSignal.timeout(3000),
-    })
-    const data = await response.json()
-    if (!response.ok) throw Error(data.error)
-    return output({ ok: true, simulation: true, data })
+  if(port!==undefined&&(!/^\d+$/.test(port)||+port>65535))throw Error('无效端口')
+  if (['start','stop','restart','status','live'].includes(key)){
+    if(foreground&&key!=='start')throw Error('仅 start 支持 --foreground')
+    fs.mkdirSync(home,{recursive:true,mode:0o700})
+    const info=await control(home,key,port===undefined?undefined:Number(port),foreground)
+    if(key==='live')return output({ok:true,simulation:true,data:info})
+    if(key==='status'){
+      const db=open(home)
+      const state=db.state()
+      db.close()
+      return output({ok:true,home,...info,revision:state.revision,data:model.metrics(state),simulation:true})
+    }
+    return output({ok:true,home,...info})
   }
   if ((limit !== undefined || offset !== undefined) && action !== 'list') throw Error('仅 list 支持分页')
   const store = open(home)
-  if (key === 'start') return serve(store, port ?? store.settings().port)
   const state = store.state()
   const reply = (data) => output({ ok: true, simulation: true, revision: state.revision, data })
   if (key === 'settings') {
