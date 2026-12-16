@@ -286,3 +286,8 @@ CREATE TABLE evolution_offsets(loop_id TEXT REFERENCES loops(id) ON DELETE CASCA
 CREATE TABLE lessons(id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,topic TEXT NOT NULL,body TEXT NOT NULL,evidence TEXT NOT NULL,state TEXT,UNIQUE(skill_id,topic));
 CREATE TABLE patches(id TEXT PRIMARY KEY,skill_id TEXT,loop_id TEXT,root TEXT,before_text TEXT,after_text TEXT,status TEXT,created INTEGER,detail TEXT);
 CREATE INDEX patch_skill ON patches(skill_id,status);
+
+CREATE INDEX event_ingestion_time ON events(ingested_at);
+CREATE INDEX task_log_status ON task_logs(status,finished_at);
+CREATE INDEX task_by_loop ON tasks(loop_id);
+CREATE INDEX phase_status ON phase_runs(status,started);

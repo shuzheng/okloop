@@ -3,5 +3,6 @@
   "personal": "list create update delete info preview test",
   "flow": "list create update delete analyze history cursors execute evolve",
   "work": "list inbox detail approve reject cancel supplement edit retry rerun audit",
-  "evolution": "list lessons detail approve reject rollback forget"
+  "evolution": "list lessons detail approve reject rollback forget",
+  "monitor": "overview errors compare"
 }
