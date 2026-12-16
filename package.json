@@ -1,6 +1,6 @@
 {
   "name": "@shuzheng/okloop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "commonjs",
   "bin": {
     "okloop": "bin/okloop.js"
@@ -12,6 +12,7 @@
     "docs/login.html",
     "docs/model.js",
     "docs/management.js",
+    "docs/agents.js",
     "docs/CLI.md"
   ],
   "engines": {
