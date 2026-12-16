@@ -221,6 +221,57 @@ function mountConsole() {
     if (rows.length === 100)
       buttons({ 下一页: () => events(sourceId, { ...filter, before: rows.at(-1).seq }) })
   }
+  async function personal() {
+    const rows = await call('personal.list')
+    page('个人 Skill · 本机', '<p>导入已有目录，或在空目录创建 SKILL.md。移除配置保留文件。</p>')
+    buttons({ '添加 Skill': () => editSkill({}) })
+    for (const s of rows)
+      card(s.name, s.root, {
+        浏览: () => browse(s),
+        编辑: () => editSkill(s),
+        删除: remove('personal', s, personal),
+      })
+  }
+  function editSkill(s) {
+    page('个人 Skill 配置')
+    buttons({ 返回: personal })
+    form(
+      [
+        ['name', '名称'],
+        ['root', '绝对目录'],
+        ...(!s.id ? [['init', '新建空目录', 'checkbox']] : []),
+        ['readonly', '只读路径，每行一条', 'area'],
+        ['approval', '进化审批', 'checkbox', true],
+        ['commit', '自动提交', 'checkbox'],
+        ['push', '自动推送', 'checkbox'],
+      ],
+      { ...s, readonly: (s.readonly || ['SKILL.md']).join('\n') },
+      async (d) => {
+        d.readonly = d.readonly
+          .split('\n')
+          .map((v) => v.trim())
+          .filter(Boolean)
+        await save('personal', s, d)
+        await personal()
+      },
+    )
+  }
+  async function browse(s) {
+    const info = await call('personal.info', s.id)
+    page(
+      s.name,
+      '<p>' +
+        esc(s.root) +
+        '</p>' +
+        show(info.status === null ? 'Git 不可用' : (info.status || '工作区干净') + '\n' + info.history),
+    )
+    buttons({ 返回: personal })
+    for (const file of info.files)
+      card(file, '', {
+        预览: async () => inspect(file, await call('personal.preview', s.id, { file }), () => browse(s)),
+      })
+  }
+  routes.skills = personal
   routes.sources = sources
   document.addEventListener(
     'click',

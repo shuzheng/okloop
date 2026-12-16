@@ -1,4 +1,4 @@
-# OkLoop v0.5.0 命令行
+# OkLoop v0.6.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -151,3 +151,7 @@ okloop core receiver.events --json '{"q":"关键词"}'
 ```
 
 POST /api/datasource/otel/ID 携带 Authorization Bearer 凭证。仅新建或 rotate 时返回令牌。格式为 jsonl、json 或 otlp（OTLP JSON 日志）。文件根目录使用绝对路径，match 选 glob 或 regex。单轮每文件最多 16 MiB，JSONL 需换行，非法行记入 intake_errors。按源和事件标识去重，无标识时使用原始 JSON 哈希。轮转后的旧文件需仍能被规则匹配。
+
+## v0.6.0
+
+okloop core personal.create --json '{"name":"me","root":"/absolute/path"}' 导入已有目录。init 为 true 时初始化空目录。info 查看文件列表和 Git 状态，preview 指定 file，test 指定 file 和 agentId，后者会将该文件内容作为提示词发送给真实模型。readonly 为相对路径数组。approval 默认开启，commit 和 push 默认关闭。

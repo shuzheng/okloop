@@ -1,6 +1,6 @@
 {
   "name": "@shuzheng/okloop",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "commonjs",
   "bin": {
     "okloop": "bin/okloop.js"
