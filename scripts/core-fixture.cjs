@@ -27,7 +27,7 @@ module.exports.flow = async function (t, program) {
       command: process.execPath,
       args: [
         '-e',
-        "const p=JSON.parse(require('fs').readFileSync(0,'utf8'));const reply=x=>console.log(JSON.stringify(x));" +
+        "const p=JSON.parse(require('fs').readFileSync(0,'utf8').split('当前请求\\n').at(-1));const reply=x=>console.log(JSON.stringify(x));" +
           program,
       ],
       cwd: home,

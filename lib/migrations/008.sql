@@ -1,0 +1,7 @@
+
+ALTER TABLE tasks ADD COLUMN session_id TEXT;
+ALTER TABLE tasks ADD COLUMN session_agent TEXT;
+ALTER TABLE tasks ADD COLUMN feedback TEXT;
+ALTER TABLE tasks ADD COLUMN uncertain INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task_logs ADD COLUMN agent_run_id TEXT;
+ALTER TABLE task_logs ADD COLUMN session_id TEXT;
