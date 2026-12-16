@@ -21,3 +21,108 @@ test('fixed intervals retain phase, cron supports ranges, lists, steps and calen
   ])
     assert.throws(() => validate({ ...data, ...bad }))
 })
+const fs = require('node:fs')
+const { scheduler } = require('../lib/scheduler')
+const { runner } = require('../lib/runner')
+const { open } = require('../lib/store')
+const sleep = require('node:timers/promises').setTimeout
+
+function fixture(t) {
+  const home = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'okjob-'))
+  const db = open(home)
+  const agents = runner(db.sql)
+  let time = 100000
+  let service = scheduler(db.sql, agents, () => time)
+  t.after(async () => {
+    await service.close()
+    await agents.close()
+    db.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const cmd = (action, id, data) => service.command({ action, id, data })
+  const create = (data) =>
+    cmd('create', undefined, {
+      name: 'demo',
+      command: 'printf hello',
+      cwd: home,
+      intervalMs: 1000,
+      ...data,
+    }).id
+  async function wait(id) {
+    for (let i = 0; i < 200; i++) {
+      const run = cmd('result', id)
+      if (run.status !== 'running') return run
+      await sleep(20)
+    }
+    assert.fail('timeout')
+  }
+  return {
+    cmd,
+    create,
+    wait,
+    agents,
+    tick: (ms) => {
+      time += ms
+      service.tick()
+    },
+    restart: async () => {
+      await service.close()
+      service = scheduler(db.sql, agents, () => time)
+    },
+  }
+}
+test('manual while paused, overlap skip, cancel, parallel and timeout', async (t) => {
+  const { cmd, create, wait, tick } = fixture(t)
+  const id = create({})
+  tick(2000)
+  assert.deepEqual(cmd('runs', id), [])
+  assert.equal((await wait(cmd('run', id).id)).output, 'hello')
+  cmd('update', id, { command: 'sleep 5', timeoutMs: 100 })
+  const r = cmd('run', id)
+  assert.equal(cmd('run', id).status, 'skipped')
+  cmd('cancel', r.id)
+  assert.equal((await wait(r.id)).status, 'cancelled')
+  cmd('update', id, { overlap: 'parallel' })
+  const jobs = [cmd('run', id), cmd('run', id)]
+  for (const j of jobs) assert.equal((await wait(j.id)).status, 'timeout')
+  cmd('delete', id)
+  assert.equal(cmd('runs', id).length, 5)
+})
+test('durable deadlines, missed intervals coalesce, delayed retry survives restart and pause clears it', async (t) => {
+  const { cmd, create, wait, tick, restart } = fixture(t)
+  const id = create({
+    enabled: true,
+    intervalMs: 10000,
+    command: 'echo problem >&2; exit 2',
+    retries: 2,
+    retryDelayMs: 1000,
+  })
+  tick(30500)
+  const history = cmd('runs', id)
+  assert.equal(history.length, 1)
+  assert.equal(cmd('get', id).nextAt, 140000)
+  const r = await wait(history[0].id)
+  assert.equal(r.exitCode, 2)
+  assert.match(r.stderr, /problem/)
+  await restart()
+  tick(1000)
+  const second = await wait(cmd('runs', id)[0].id)
+  assert.equal(second.attempt, 2)
+  assert.equal(second.previousId, r.id)
+  cmd('disable', id)
+  tick(30000)
+  assert.equal(cmd('runs', id).length, 2)
+})
+test('scheduled agent uses saved profile and records linked execution', async (t) => {
+  const { cmd, agents, create, tick, wait } = fixture(t)
+  const { id: agentId } = agents.command({
+    action: 'create',
+    data: { name: 'echo', command: process.execPath, args: ['-e', 'process.stdin.pipe(process.stdout)'] },
+  })
+  const id = create({ kind: 'agent', agentId, prompt: 'scheduled', enabled: true })
+  assert.throws(() => agents.command({ action: 'delete', id: agentId }))
+  tick(1000)
+  const r = await wait(cmd('runs', id)[0].id)
+  assert.equal(r.output, 'scheduled')
+  assert.equal(agents.command({ action: 'result', id: r.agentRunId }).output, r.output)
+})
