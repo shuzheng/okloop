@@ -1,0 +1,10 @@
+{
+  "name": "@shuzheng/okloop",
+  "version": "0.2.0-preview.1",
+  "type": "commonjs",
+  "bin": {"okloop":"bin/okloop.js"},
+  "files":["bin","docs/workbench.html","docs/model.js","docs/management.js","docs/CLI.md"],
+  "engines":{"node":">=22.13.0"},
+  "scripts":{"start":"node bin/okloop.js start","test":"node --test"},
+  "license":"MIT"
+}
