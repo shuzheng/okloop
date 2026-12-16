@@ -447,6 +447,6 @@ const OkModel = (() => {
     db.logs = []
     return db
   }
-  return { schema, apply, seed, metrics }
+  return { ulid, schema, apply, seed, metrics }
 })()
 if (typeof module !== 'undefined') module.exports = OkModel

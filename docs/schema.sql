@@ -210,3 +210,17 @@ CREATE TABLE IF NOT EXISTS system_settings (
   rotation INTEGER NOT NULL CHECK(rotation IN (0,1))
 );
 INSERT OR IGNORE INTO system_settings VALUES(1,3210,'dark',1);
+
+CREATE TABLE agents (
+  id TEXT PRIMARY KEY,
+  config TEXT NOT NULL CHECK(json_valid(config))
+);
+CREATE TABLE agent_runs (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  body TEXT NOT NULL CHECK(json_valid(body))
+);
+CREATE INDEX agent_runs_session ON agent_runs(agent_id, session_id);
+CREATE INDEX agent_runs_status ON agent_runs(status);
