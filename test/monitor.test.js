@@ -56,3 +56,41 @@ test('same events, prompt comparison without mutations, metrics reconcile with p
     10,
   )
 })
+test('automatic pull and three scheduled phases operate without an open browser', async (t) => {
+  const { call, loop, home, source, core, sql } = await flow(
+    t,
+    `
+ const e=p.events?.[0]
+ if(p.stage==='analyze')reply({decisions:[{action:'CREATE',key:'auto',confirm:false,content:'test',eventIds:[e.id],reason:'sample'}]})
+ else if(p.stage==='execute')reply({status:'succeeded',result:'automatic'})
+ else reply({lessons:[]})
+ `,
+  )
+  fs.writeFileSync(home + '/timer.jsonl', '{"text":"automatic event"}\n')
+  await call('receiver.update', source.id, {
+    mode: 'pull',
+    root: home,
+    pattern: 'timer.jsonl',
+    intervalMs: 1000,
+  })
+  await call('flow.update', loop.id, {
+    enabled: true,
+    trustExecutor: true,
+    analyzeMs: 1000,
+    executeMs: 1000,
+    evolveMs: 1000,
+  })
+  core.begin(assert.fail)
+  const sleep = require('node:timers/promises').setTimeout
+  for (let n = 0; n < 60; n++) {
+    const rows = await call('flow.history', loop.id)
+    if (rows.filter((r) => r.status === 'succeeded').length >= 3) break
+    await sleep(150)
+  }
+  const stages = sql.prepare("SELECT stage FROM phase_runs WHERE status='succeeded' ORDER BY rowid").all()
+  assert.deepEqual(
+    stages.map((r) => r.stage),
+    ['analyze', 'execute', 'evolve'],
+  )
+  assert.equal((await call('monitor.overview')).success, 1)
+})

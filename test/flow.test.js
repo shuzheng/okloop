@@ -33,3 +33,20 @@ test('independent cursors, agent failure, evidence, create/update/cancel and ded
   await run()
   assert.equal(sql.prepare('SELECT count(*) n FROM tasks').get().n, 2)
 })
+test('oversized batches drain without skipping input or losing evolution offsets', async (t) => {
+  const { call, push, loop, sql } = await flow(
+    t,
+    `
+ if(p.stage==='analyze')reply({decisions:[{action:'IGNORE',eventIds:p.events.map(e=>e.id),reason:'sample'}]})
+ else reply({lessons:[]})
+ `,
+  )
+  await call('flow.update', loop.id, { batch: 100 })
+  for (let i = 0; i < 60; i++) push('long'.repeat(520), i)
+  const first = await call('flow.analyze', loop.id)
+  assert.ok(first.decisions[0].eventIds.length < 60)
+  for (let i = 0; i < 5; i++) await call('flow.analyze', loop.id)
+  assert.equal((await call('flow.cursors', loop.id))[0].seq, 60)
+  for (let i = 0; i < 6; i++) await call('flow.evolve', loop.id)
+  assert.equal(sql.prepare('SELECT max(seq) n FROM evolution_offsets').get().n, 60)
+})

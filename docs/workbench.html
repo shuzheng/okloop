@@ -611,6 +611,64 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 #admin form .adminTools{margin-top:15px}
 @media(max-width:1450px){header nav{gap:14px;margin-left:20px}}
 @media(max-width:900px){header nav{margin-left:0;gap:5px;overflow-x:auto}}
+#monitorBar{gap:10px;flex-wrap:wrap;margin:18px 0}
+#monitorBar h1{font-size:19px;margin-right:auto}
+#monitorBar .tool{height:34px;font-size:12px;gap:6px;padding:0 12px}
+#monitorBar small,.realPanel small{color:var(--dim);font-size:12px}
+body.monitoring main>.toolbar,body.monitoring #workspace{display:none!important}
+.realPanel{padding-bottom:32px;display:grid;gap:14px}
+.realPanel[hidden]{display:none}
+.realStats,.realRates,.realRow,.realLog{border-radius:14px;border:1px solid var(--line);background:var(--surface);min-width:0}
+.realStats,.realRates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.realStats button,.realRates button{min-width:0;position:relative;text-align:left;padding:18px 20px;display:grid;gap:6px}
+.realStats button:not(:first-child),.realRates button:not(:first-child){border-left:1px solid var(--line)}
+.realPanel button:hover{background:color-mix(in srgb,var(--blue) 7%,transparent)}
+.realStats strong,.realRates strong{font:600 23px var(--mono);overflow-wrap:anywhere}
+.realStats svg{width:100%;height:50px;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.realRow{overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1.35fr) minmax(0,1fr);align-items:center;padding:20px 24px;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--iris) 8%,var(--surface)),var(--surface) 66%)}
+.realBank{min-width:0;display:grid;gap:8px;max-height:325px;overflow:auto}
+.realBank button{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:11px 14px;text-align:left;min-width:0;overflow-wrap:anywhere;display:flex;gap:5px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.realBank strong{font:600 15px var(--mono);color:var(--mint)}
+.realBank small{width:100%}
+.realBank progress{height:4px;width:100%;border:0;accent-color:var(--blue)}
+.realBank progress::-webkit-progress-bar{background:var(--line);border-radius:4px}
+.realBank progress::-webkit-progress-value{background:var(--blue);border-radius:4px}
+.realOrbit{height:316px;position:relative;isolation:isolate;display:grid;place-items:center;text-align:center}
+.realOrbit:before{content:"";position:absolute;background:linear-gradient(90deg,var(--blue),transparent 43%,transparent 56%,var(--iris));height:1px;width:100%;z-index:-2}
+.realRing{position:absolute;width:212px;aspect-ratio:1;border-radius:50%;border:1px solid var(--iris);box-shadow:0 0 22px #9979ff39,inset 0 0 32px #9979ff26;outline:1px dashed #9283db59;outline-offset:8px;z-index:-1}
+.realRing:before,.realRing:after{content:"";position:absolute;inset:5px -5px;border-radius:50%;border:1px solid #7cb7ff70;transform:rotate(34deg)}
+.realRing:after{transform:rotate(-54deg);inset:-7px 5px}
+.realOrbit.isBusy .realRing{animation:realSpin 3s linear infinite;border-top:3px solid var(--mint)}
+@keyframes realSpin{to{transform:rotate(360deg)}}
+.realOrbit button{position:absolute;background:var(--surface);padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px;max-width:50%;overflow-wrap:anywhere}
+.realOrbit button.realName{top:0;border:0;background:transparent;max-width:100%;font-weight:600}
+.realOrbit .realSkill{bottom:0;color:var(--mint);max-width:92%}
+.realOrbit .realStage{transform:translate(-50%,-50%);left:calc(50% - 106px);top:50%;color:var(--blue)}
+.realOrbit .realStage.execute{left:calc(50% + 53px);top:calc(50% + 92px);color:var(--hot)}
+.realOrbit .realStage.evolve{left:calc(50% + 53px);top:calc(50% - 92px);color:var(--mint)}
+.realStage i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;margin-right:5px;opacity:.6}
+.realStage.running i{animation:realSpin .75s linear infinite;opacity:1}
+.realStage.failed i{background:#ff7777}
+.realOrbit b{font:600 25px var(--mono);display:block}
+.realLog{padding:16px 20px}
+.realLog button{padding:10px 0;width:100%;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}
+.realLog button span{margin-left:auto;color:var(--blue)}
+@media(max-width:820px){
+.realStats,.realRates{grid-template-columns:repeat(2,minmax(0,1fr))}
+.realStats button,.realRates button{padding:12px}
+.realStats strong,.realRates strong{font-size:18px}
+.realRow{grid-template-columns:minmax(0,1fr);padding:14px}
+.realOrbit:before{height:100%;width:1px;background:linear-gradient(var(--blue),transparent 36%,transparent 68%,var(--iris))}
+.realOrbit .realStage{left:50%;top:calc(50% - 106px)}
+.realOrbit .realStage.execute{left:calc(50% - 75px);top:calc(50% + 75px)}
+.realOrbit .realStage.evolve{left:calc(50% + 75px);top:calc(50% + 75px)}
+.realOrbit .realSkill,.realOrbit button.realName{font-size:11px;max-width:25%;top:50%;bottom:auto;transform:translateY(-50%);padding:6px;background:var(--surface)}
+.realOrbit .realSkill{left:0}.realOrbit button.realName{right:0}
+.realOrbit>div:not(.realRing){background:var(--surface);padding:8px;border-radius:8px}
+.realLog button{font-size:11px;gap:5px;flex-wrap:wrap}
+#monitorBar small{display:none}
+}
+@media(prefers-reduced-motion:reduce){.realPanel *{animation:none!important}}
 </style>
 </head>
 <body>

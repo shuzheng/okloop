@@ -130,9 +130,71 @@ const cli = (...args) =>
     await click('进化')
     await admin.getByText('经验库', { exact: true }).waitFor()
     await click('关闭管理')
+    await p.locator('#monitorBar .primary').click()
+    await p.locator('.realRow .realStage.analyze').waitFor()
+    await p.locator('#monitorBar [data-admin=play]').click()
+    await click('比较两版')
+    await admin.getByText('回放结果 · 未写入').waitFor()
+    await admin.getByText(/1 次模拟执行/).waitFor()
+    await click('关闭管理')
+    await p.locator('#monitorBar [data-admin=errors]').click()
+    await admin.getByText(/最近 100 条/).waitFor()
+    await click('关闭管理')
+    // Run the entire installed workflow against a deterministic local CLI.
+    const core = (action, id, data) =>
+      cli('core', action, ...(id ? [id] : []), ...(data ? ['--json', JSON.stringify(data)] : [])).data
+    const flow = core('flow.list')[0]
+    const profile = cli('agents', 'list').data[0]
+    const program = `
+      const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+      const r=p.stage==='analyze'?{decisions:p.events.map(e=>({action:'CREATE',content:'核对采集结果',reason:'sample',key:e.id,eventIds:[e.id],confirm:true}))}:
+        p.stage==='evolve'?{lessons:[{topic:'汇报',body:'先列结果，再附依据',evidence:p.events.map(e=>e.id)}]}:
+        {status:'succeeded',result:'reviewed'}
+      console.log(JSON.stringify(r))
+    `
+    cli('agents', 'update', profile.id, '--json', JSON.stringify({ args: ['-e', program] }))
+    core('flow.update', flow.id, {
+      executeAgent: profile.id,
+      evolveAgent: profile.id,
+      trustExecutor: true,
+    })
+    core('flow.analyze', flow.id)
+    await p.click('#inbox')
+    await click('详情')
+    await click('批准')
+    await admin.getByText('暂无任务').waitFor()
+    await click('关闭管理')
+    assert.equal(core('flow.execute', flow.id).results[0].status, 'succeeded')
+    await fetch(token.url, {
+      method: 'POST',
+      headers: { Authorization: token.Authorization },
+      body: '{"text":"demo-followup"}',
+    })
+    const patch = core('flow.evolve', flow.id).patch
+    await p.click('nav [data-admin=skills]')
+    await click('进化')
+    await click('查看差异')
+    await click('批准')
+    await admin.getByText('applied', { exact: true }).waitFor()
+    assert.equal(core('evolution.detail', patch).status, 'applied')
+    assert.equal(core('monitor.overview').successRate, 100)
+    await click('关闭管理')
+    cli('settings', 'update', '--json', '{"theme":"dark"}')
+    await p.reload()
+    await p.locator('.realRow .realStage.execute').waitFor()
+    if (process.env.OK_PREVIEW_DIR)
+      await p.screenshot({
+        path: path.join(process.env.OK_PREVIEW_DIR, 'okloop-monitor.png'),
+        fullPage: true,
+      })
     for (const width of [320, 375, 390, 768, 781, 1024, 1440, 1920]) {
       await p.setViewportSize({ width, height: 900 })
       await p.waitForTimeout(70)
+      if (width === 390 && process.env.OK_PREVIEW_DIR)
+        await p.screenshot({
+          path: path.join(process.env.OK_PREVIEW_DIR, 'okloop-monitor-mobile.png'),
+          fullPage: true,
+        })
       assert.equal(
         await p.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,

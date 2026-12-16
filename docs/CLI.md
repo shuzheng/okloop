@@ -1,4 +1,4 @@
-# OkLoop v0.9.0 命令行
+# OkLoop v0.10.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -23,7 +23,7 @@ node bin/okloop.js start
 
 配置路径优先级依次为 `--home DIR`、`OKLOOP_HOME` 和 `~/.okloop`。工作台和 CLI 使用同一目录。每个实例使用独立端口。daemon.log 记录生命周期事件，daemon.json 含私密运行凭证，请勿分享。服务仅绑定 127.0.0.1，建议使用当前用户独享的本地目录。
 
-首次运行在 data.db 中建立 SQLite 业务结构、迁移记录和系统设置。预览模型保存在 workbench_preview 表，旧版预览数据保留。网页在未打开抽屉时约每 2.5 秒检查工作台数据版本。直接打开 docs/workbench.html 使用浏览器独立存储，需保留同目录的 model.js、management.js、agents.js 和 jobs.js。
+首次运行在 data.db 中建立 SQLite 业务结构、迁移记录和系统设置。预览模型保存在 workbench_preview 表，旧版预览数据保留。网页在未打开抽屉时约每 2.5 秒检查工作台数据版本。直接打开 docs/workbench.html 使用浏览器独立存储，需保留同目录的 model.js、management.js、agents.js、jobs.js 和 console.js。
 
 ## 给 AI 的预览资源调用约定
 
@@ -136,11 +136,11 @@ Codex 使用 exec 的 JSON 事件和只读沙箱参数，Claude Code 使用非�
 
 ## 模拟范围
 
-配置、手工事件、管理动作和审批会持久化。旧版 schedules run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。此版本没有文件接收器或 Push 接收端，也不会写入个人 Skill 目录。
+配置、手工事件、管理动作和审批会持久化。旧版 schedules run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。正式 Receiver、任务执行和个人 Skill 写入由 core 命令管理。
 
 网页的 2× 动画和「运行一轮」在标签页内模拟增量，临时任务、图表和动态不写回数据库。使用 `okloop live` 或 `okloop live --port 3210` 查看服务端最近收到的浏览器预览，含时间戳、各阶段工作量、趋势、数据源、任务、经验和最近 25 条动态。多标签页以最近一次上报为准。浏览器关闭后快照可能过时，服务重启后清空。preview- 前缀标识临时任务，仅用于展示。展示哪些 Loop 属于浏览器视图偏好。
 
-## v0.5.0
+## v0.5.0 数据采集
 
 服务启动后使用 okloop core 资源.操作 [ID] [--json JSON | --stdin]。删除加 --yes。okloop schema 中的 core 列出操作。正式数据与预览隔离。
 
@@ -152,18 +152,28 @@ okloop core receiver.events --json '{"q":"关键词"}'
 
 POST /api/datasource/otel/ID 携带 Authorization Bearer 凭证。仅新建或 rotate 时返回令牌。格式为 jsonl、json 或 otlp（OTLP JSON 日志）。文件根目录使用绝对路径，match 选 glob 或 regex。单轮每文件最多 16 MiB，JSONL 需换行，非法行记入 intake_errors。按源和事件标识去重，无标识时使用原始 JSON 哈希。轮转后的旧文件需仍能被规则匹配。
 
-## v0.6.0
+## v0.6.0 个人 Skill
 
 okloop core personal.create --json '{"name":"me","root":"/absolute/path"}' 导入已有目录。init 为 true 时初始化空目录。info 查看文件列表和 Git 状态，preview 指定 file，test 指定 file 和 agentId，后者会将该文件内容作为提示词发送给真实模型。readonly 为相对路径数组。approval 默认开启，commit 和 push 默认关闭。
 
-## v0.7.0
+## v0.7.0 Loop 分析
 
 okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","batch":20,"first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt、Ms。周期为 0 仅手动执行，其他至少 1000 ms。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，覆盖本批全部事件。每批 1 至 100 条，提示词总长上限 65536 字符，超限时调小批量。
 
-## v0.8.0
+## v0.8.0 任务执行
 
 flow.execute ID 串行消费已审批和待执行任务。默认只允许自动检测到的内置命令且无额外参数。trustExecutor 显式允许受信自定义执行程序，程序以当前用户身份运行。work.list [LOOP_ID]、work.inbox、work.detail TASK_ID 查阅任务。work.approve、reject、cancel、edit、supplement、retry、rerun 均以 work. 开头并传 TASK_ID，修改和补充用 text。结果不确定时需先核对并在批准时传 verified=true。执行器返回 status（succeeded、failed、waiting_hitl）和 result 字符串。work.audit 查看干预记录。
 
-## v0.9.0
+## v0.9.0 自进化
 
 flow.evolve LOOP_ID 独立消费事件、分析、执行和反馈。Agent 返回 lessons 数组，每项包含 topic、body、evidence（事件或人工反馈 ID 数组）。同主题同内容至少两个不同依据才生成变更。evolution.lessons SKILL_ID、evolution.list SKILL_ID、evolution.detail PATCH_ID、evolution.approve PATCH_ID、evolution.reject PATCH_ID、evolution.rollback PATCH_ID 和 evolution.forget LESSON_ID。仅管理 references/okloop.md。脱敏采用模式匹配，默认人工审批。Git 自动提交限定该文件，启用 push 会推送当前分支，请使用独立仓库。冲突拒绝覆盖。若状态停留 writing，先核对文件与变更详情。
+
+## v0.10.0 Playground 与运行监控
+
+okloop core monitor.overview 查询 SQLite 正式运行指标，monitor.errors 查最近 100 条异常。24 个小时桶按入库、建单、执行完成和提案创建时间计算。执行成功率为 task_logs 中成功数除以成功与失败之和。介入率为有人工审计操作的去重任务数除以所有任务数。agent_runs 的耗时取有样本的已结束记录均值，Token 只加总返回用量的调用，Claude 含缓存创建及读取。无样本时返回 null。预览 live 命令仍只用于演示。
+
+```sh
+okloop core monitor.compare --json '{"ids":["EVENT_ID"],"a":{"prompt":"包含「项目」 人工确认"},"b":{"prompt":"排除「已处理」 沉淀「先核对进度」"}}'
+```
+
+Playground 只读历史文本（每条前 2000 字），使用独立内存对象，不调用 Agent 或工具。规则模拟只识别上述包含、排除、人工确认、需审批、沉淀语法，默认全部创建。提供 a.decisions 和 b.decisions 数组可对比两份已有模型决策。模拟执行只记录预期动作，经验差异为文本预览。
