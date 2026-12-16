@@ -77,3 +77,36 @@ test('native CLI protocol and resume arguments', () => {
   assert.throws(() => decode('claude', '{"is_error":true}'))
   for (const type of ['codex', 'claude']) assert.ok(invocation({ type, args: [] }, '123').includes('123'))
 })
+test('resume stored native sessions and explicitly rebuild after a missing session', async (t) => {
+  const { home, sql } = setup(t)
+  const { command: cmd } = runner(sql)
+  const command = home + '/agent'
+  fs.writeFileSync(
+    command,
+    `#!/usr/bin/env node
+ const input=require('node:fs').readFileSync(0,'utf8')
+ const args=process.argv.slice(2)
+ const claude=args.includes('-p')
+ const resumed=args.includes(claude?'--resume':'resume')&&args.includes('abc')
+ const output=resumed?'continued':input
+ if(resumed&&input==='missing'){console.error('missing session');process.exit(1)}
+ if(claude)console.log(JSON.stringify({session_id:'abc',result:output}))
+ else{
+ console.log(JSON.stringify({type:'thread.started',thread_id:'abc'}))
+ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:output}}))
+ }
+`,
+    { mode: 0o700 },
+  )
+  for (const type of ['codex', 'claude']) {
+    const { id } = cmd({ action: 'create', data: { name: type, type, command, cwd: home } })
+    const run = (data) => wait(cmd, cmd({ action: 'run', id, data }).id)
+    const { sessionId } = await run({ prompt: 'first' })
+    assert.equal((await run({ sessionId, prompt: 'next' })).output, 'continued')
+    assert.equal((await run({ sessionId, prompt: 'missing' })).status, 'failed')
+    const recovered = await run({ sessionId, prompt: 'again', rebuild: true })
+    assert.equal(recovered.mode, 'rebuild')
+    assert.match(recovered.output, /first/)
+    assert.doesNotMatch(recovered.output, /missing/)
+  }
+})

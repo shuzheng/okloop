@@ -1,4 +1,4 @@
-# OkLoop v0.2.0 命令行
+# OkLoop v0.3.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -68,8 +68,40 @@ okloop tasks approve "$TASK_ID"
 okloop logs list --where "{\"targetId\":\"$TASK_ID\"}"
 ```
 
+## 本机 Agent
+
+先执行 `okloop start`。所有 Agent 操作通过同一数据目录的服务进行。工作台登录凭证可启动本机进程，仅供本人使用。升级后请重启旧服务。检测只检查服务 PATH 中的可执行文件，配置需手工保存。
+
+```sh
+okloop agents detect
+okloop agents create --json '{"name":"Codex","type":"codex","command":"codex"}'
+okloop agents create --json '{"name":"Claude Code","type":"claude","command":"claude"}'
+okloop agents list
+okloop agents get ID
+okloop agents update ID --json '{"timeoutMs":120000,"concurrency":1}'
+okloop agents run ID --json '{"prompt":"只回复 OK"}'
+okloop agents run ID --async --json '{"prompt":"继续","sessionId":"SESSION_ID"}'
+okloop agents runs ID
+okloop agents result RUN_ID
+okloop agents cancel RUN_ID
+okloop agents delete ID --yes
+```
+
+用返回的 data.id 替换 ID，运行结果的 id 是 RUN_ID，sessionId 是 OkLoop 会话 ID。新会话省略 sessionId。默认等待结果，失败以非零状态退出，Ctrl+C 请求中断。异步模式立即返回记录，使用 result 查询最终状态。runs 列出最近 50 次。创建、更新、运行支持 --stdin 输入 JSON。创建、更新和删除可用 --dry-run 验证。
+
+| 配置 | 含义 |
+|---|---|
+| name、command | 必填。填写可执行文件名或绝对路径，参数另填 |
+| type | codex、claude、custom，默认 custom |
+| args、cwd | 额外参数字符串数组，默认空。工作目录为已存在的绝对路径，默认用户主目录 |
+| timeoutMs、concurrency | 1 至 3600000 毫秒，默认 120000。每配置并发 1 至 32，默认 1，超限或会话忙时拒绝调用 |
+
+Codex 使用 exec 的 JSON 事件和只读沙箱参数，Claude Code 使用非交互 JSON 输出并默认关闭工具。两者使用各自已有的登录环境，支持原生会话恢复。恢复失败时可显式传入 `"rebuild":true` 重建，不自动重试。自定义程序从 stdin 读取提示词，stdout 返回文本，续聊使用历史重建。重建选取最近 10 轮成功对话，单条截取末尾 8000 字符，历史合计上限 32000 字符。
+
+测试会以当前用户权限真实运行程序。请仅使用可信命令，避免将密码写入参数。配置和运行历史（含提示词、回复及错误）保存在 data.db 的 agents 和 agent_runs 表，删除配置保留历史。主动中断、超时和正常停服时，macOS 按进程组终止。若服务被强杀，重启后将未完成记录标为 interrupted，需另行检查残留进程。
+
 ## 模拟范围
 
-配置、手工事件、管理动作和审批会持久化。定时任务 run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。此版本没有后台调度器、文件采集器、Push 接收端或真实 Agent 运行器，也不会写入个人 Skill 目录。
+配置、手工事件、管理动作和审批会持久化。定时任务 run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。此版本没有后台调度器、文件采集器或 Push 接收端，也不会写入个人 Skill 目录。
 
 网页的 2× 动画和「运行一轮」在标签页内模拟增量，临时任务、图表和动态不写回数据库。使用 `okloop live` 或 `okloop live --port 3210` 查看服务端最近收到的浏览器预览，含时间戳、各阶段工作量、趋势、数据源、任务、经验和最近 25 条动态。多标签页以最近一次上报为准。浏览器关闭后快照可能过时，服务重启后清空。preview- 前缀标识临时任务，仅用于展示。展示哪些 Loop 属于浏览器视图偏好。
