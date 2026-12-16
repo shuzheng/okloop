@@ -33,6 +33,7 @@ async function main() {
     offset = option('offset')
   const foreground = option('foreground', true)
   const home = resolveHome(option('home'))
+  const asyncRun = option('async', true)
   const [key, action, id, ...extra] = args
   if (help || !key || ['help', 'schema'].includes(key))
     return output({
@@ -45,6 +46,9 @@ async function main() {
         'status',
         'daemon-logs',
         'snapshot',
+        'agents detect | list | get ID | create --json JSON | update ID --json JSON | delete ID --yes',
+        'agents run ID --json {"prompt":"...","sessionId":"optional","rebuild":false} [--async]',
+        'agents runs ID | result RUN_ID | cancel RUN_ID',
         'settings get | settings update --json JSON',
         'live [--port 3210]',
         'schema',
@@ -72,6 +76,54 @@ async function main() {
     (['create', 'list'].includes(action) && id)
   )
     throw Error('多余参数')
+  if (asyncRun && !(key === 'agents' && action === 'run')) throw Error('仅 agents run 支持 --async')
+  if (key === 'agents') {
+    const write = ['run', 'create', 'update'].includes(action)
+    if (
+      ![
+        'list',
+        'detect',
+        'get',
+        'create',
+        'update',
+        'delete',
+        'run',
+        'runs',
+        'result',
+        'cancel',
+      ].includes(action) ||
+      Boolean(id) === ['list', 'detect', 'create'].includes(action) ||
+      Boolean(json || stdin) !== write ||
+      (json && stdin) ||
+      port ||
+      foreground ||
+      revision ||
+      limit ||
+      offset ||
+      filter ||
+      (dry && !['create', 'update', 'delete'].includes(action))
+    )
+      throw Error('Agent 参数错误，请查看 okloop schema')
+    if (action === 'delete' && !yes && !dry) throw Error('删除需要 --yes')
+    const data = write ? parse(stdin ? fs.readFileSync(0, 'utf8') : json) : undefined
+    const send = await require('../lib/runtime').agentCall(home)
+    let result = await send({ action, id, data, dry })
+    if (action === 'run' && !asyncRun) {
+      let cancel = false
+      process.once('SIGINT', () => {
+        cancel = true
+      })
+      while (result.status === 'running') {
+        await require('node:timers/promises').setTimeout(300)
+        result = await send({ action: cancel ? 'cancel' : 'result', id: result.id })
+      }
+      if (result.status !== 'succeeded') {
+        process.exitCode = 1
+        return console.error(JSON.stringify({ ok: false, error: result.error, data: result }))
+      }
+    }
+    return output({ ok: true, dryRun: !!dry, data: result })
+  }
   if (port !== undefined && (!/^\d+$/.test(port) || +port > 65535)) throw Error('无效端口')
   if (port !== undefined && !['start', 'restart', 'live'].includes(key))
     throw Error('该命令不支持 --port')

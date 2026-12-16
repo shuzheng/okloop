@@ -66,3 +66,39 @@ test('login, origin checks, persistent settings and authentication rotation', as
   assert.equal((await fetch(b.url + '/api/state', { headers })).status, 401)
   assert.equal((await cli('settings', 'get')).data.theme, 'light')
 })
+test('authenticated daemon shares agent jobs with headless clients', async (t) => {
+  const { home, cli } = fixture(t)
+  const { url } = await cli('start', '--port', '0')
+  assert.equal((await fetch(url + '/api/agents', { method: 'POST' })).status, 401)
+  const {
+    data: { id },
+  } = await cli(
+    'agents',
+    'create',
+    '--json',
+    JSON.stringify({
+      name: 'node',
+      command: process.execPath,
+      cwd: home,
+      args: ['-e', 'process.stdin.pipe(process.stdout)'],
+    }),
+  )
+  const run = () => cli('agents', 'run', id, '--async', '--json', '{"prompt":"ping"}')
+  assert.equal((await cli('agents', 'run', id, '--json', '{"prompt":"ping"}')).data.output, 'ping')
+  await cli(
+    'agents',
+    'update',
+    id,
+    '--json',
+    JSON.stringify({ args: ['-e', 'setInterval(()=>{},1000)'] }),
+  )
+  const job = await run()
+  await cli('agents', 'cancel', job.data.id)
+  await sleep(500)
+  assert.equal((await cli('agents', 'result', job.data.id)).data.status, 'cancelled')
+  const last = await run()
+  await cli('restart')
+  assert.equal((await cli('agents', 'result', last.data.id)).data.status, 'cancelled')
+  await assert.rejects(cli('agents', 'delete', id), /--yes/)
+  await cli('agents', 'delete', id, '--yes')
+})
