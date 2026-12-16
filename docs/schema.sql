@@ -263,3 +263,5 @@ END;
 CREATE TRIGGER event_delete AFTER DELETE ON events BEGIN
  INSERT INTO event_search(event_search,rowid,title,content) VALUES('delete',old.rowid,old.title,old.content);
 END;
+
+CREATE TABLE personal_skills(id TEXT PRIMARY KEY,root TEXT UNIQUE NOT NULL,config TEXT NOT NULL);

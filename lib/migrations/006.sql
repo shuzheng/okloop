@@ -1,0 +1,2 @@
+
+CREATE TABLE personal_skills(id TEXT PRIMARY KEY,root TEXT UNIQUE NOT NULL,config TEXT NOT NULL);

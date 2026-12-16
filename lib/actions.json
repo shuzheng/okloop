@@ -1,1 +1,4 @@
-{"receiver":"list create update delete rotate pull cursors errors events event"}
+{
+  "receiver": "list create update delete rotate pull cursors errors events event",
+  "personal": "list create update delete info preview test"
+}
