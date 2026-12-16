@@ -228,6 +228,7 @@ function mountConsole() {
     for (const s of rows)
       card(s.name, s.root, {
         浏览: () => browse(s),
+        进化: () => changes(s),
         编辑: () => editSkill(s),
         删除: remove('personal', s, personal),
       })
@@ -272,7 +273,7 @@ function mountConsole() {
       })
   }
   routes.skills = personal
-  const stageNames = { analyze: '分析', execute: '执行' }
+  const stageNames = { analyze: '分析', execute: '执行', evolve: '进化' }
   const options = (rows) => rows.map((r) => [r.id, r.name])
   async function flows() {
     const items = await call('flow.list')
@@ -445,6 +446,47 @@ function mountConsole() {
   }
   routes.tasks = () => work()
   routes.inbox = () => work(true)
+  async function changes(s) {
+    const [patches, lessons] = await Promise.all([
+      call('evolution.list', s.id),
+      call('evolution.lessons', s.id),
+    ])
+    const back = () => changes(s)
+    page(
+      s.name + ' · 进化历史',
+      '<p>两条独立依据后生成变更，仅写入 references/okloop.md。批准前检查脱敏及准确性。</p>',
+    )
+    buttons({ 返回: personal, 刷新: back })
+    for (const p of patches)
+      card(date(p.created), p.status, {
+        查看差异: async () => {
+          const patch = await call('evolution.detail', p.id)
+          page('文件变更 · ' + patch.status, show(patch.diff) + show(patch.detail))
+          const act = (key) => async () => {
+            await call('evolution.' + key, p.id)
+            await back()
+          }
+          buttons({
+            返回: back,
+            批准: p.status === 'pending' && act('approve'),
+            拒绝: p.status === 'pending' && act('reject'),
+            回滚: p.status === 'applied' && act('rollback'),
+          })
+        },
+      })
+    body.insertAdjacentHTML('beforeend', '<h3>经验库</h3>')
+    for (const l of lessons)
+      card(l.topic, l.state + ' · ' + l.body, {
+        遗忘:
+          l.state !== 'forgotten' &&
+          (async () => {
+            if (confirm('遗忘此条经验？已写入的内容将生成删除提案。')) {
+              await call('evolution.forget', l.id)
+              await back()
+            }
+          }),
+      })
+  }
   routes.sources = sources
   document.addEventListener(
     'click',

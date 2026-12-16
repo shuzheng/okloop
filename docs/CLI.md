@@ -1,4 +1,4 @@
-# OkLoop v0.8.0 命令行
+# OkLoop v0.9.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -163,3 +163,7 @@ okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId
 ## v0.8.0
 
 flow.execute ID 串行消费已审批和待执行任务。默认只允许自动检测到的内置命令且无额外参数。trustExecutor 显式允许受信自定义执行程序，程序以当前用户身份运行。work.list [LOOP_ID]、work.inbox、work.detail TASK_ID 查阅任务。work.approve、reject、cancel、edit、supplement、retry、rerun 均以 work. 开头并传 TASK_ID，修改和补充用 text。结果不确定时需先核对并在批准时传 verified=true。执行器返回 status（succeeded、failed、waiting_hitl）和 result 字符串。work.audit 查看干预记录。
+
+## v0.9.0
+
+flow.evolve LOOP_ID 独立消费事件、分析、执行和反馈。Agent 返回 lessons 数组，每项包含 topic、body、evidence（事件或人工反馈 ID 数组）。同主题同内容至少两个不同依据才生成变更。evolution.lessons SKILL_ID、evolution.list SKILL_ID、evolution.detail PATCH_ID、evolution.approve PATCH_ID、evolution.reject PATCH_ID、evolution.rollback PATCH_ID 和 evolution.forget LESSON_ID。仅管理 references/okloop.md。脱敏采用模式匹配，默认人工审批。Git 自动提交限定该文件，启用 push 会推送当前分支，请使用独立仓库。冲突拒绝覆盖。若状态停留 writing，先核对文件与变更详情。

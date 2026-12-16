@@ -126,6 +126,10 @@ const cli = (...args) =>
     await click('全部任务')
     await admin.getByText('任务中心', { exact: true }).waitFor()
     await click('关闭管理')
+    await p.click('nav [data-admin=skills]')
+    await click('进化')
+    await admin.getByText('经验库', { exact: true }).waitFor()
+    await click('关闭管理')
     for (const width of [320, 375, 390, 768, 781, 1024, 1440, 1920]) {
       await p.setViewportSize({ width, height: 900 })
       await p.waitForTimeout(70)
