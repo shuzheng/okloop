@@ -611,64 +611,15 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 #admin form .adminTools{margin-top:15px}
 @media(max-width:1450px){header nav{gap:14px;margin-left:20px}}
 @media(max-width:900px){header nav{margin-left:0;gap:5px;overflow-x:auto}}
-#monitorBar{gap:10px;flex-wrap:wrap;margin:18px 0}
-#monitorBar h1{font-size:19px;margin-right:auto}
-#monitorBar .tool{height:34px;font-size:12px;gap:6px;padding:0 12px}
-#monitorBar small,.realPanel small{color:var(--dim);font-size:12px}
-body.monitoring main>.toolbar,body.monitoring #workspace{display:none!important}
-.realPanel{padding-bottom:32px;display:grid;gap:14px}
-.realPanel[hidden]{display:none}
-.realStats,.realRates,.realRow,.realLog{border-radius:14px;border:1px solid var(--line);background:var(--surface);min-width:0}
-.realStats,.realRates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.realStats button,.realRates button{min-width:0;position:relative;text-align:left;padding:18px 20px;display:grid;gap:6px}
-.realStats button:not(:first-child),.realRates button:not(:first-child){border-left:1px solid var(--line)}
-.realPanel button:hover{background:color-mix(in srgb,var(--blue) 7%,transparent)}
-.realStats strong,.realRates strong{font:600 23px var(--mono);overflow-wrap:anywhere}
-.realStats svg{width:100%;height:50px;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
-.realRow{overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1.35fr) minmax(0,1fr);align-items:center;padding:20px 24px;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--iris) 8%,var(--surface)),var(--surface) 66%)}
-.realBank{min-width:0;display:grid;gap:8px;max-height:325px;overflow:auto}
-.realBank button{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:11px 14px;text-align:left;min-width:0;overflow-wrap:anywhere;display:flex;gap:5px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.realBank strong{font:600 15px var(--mono);color:var(--mint)}
-.realBank small{width:100%}
-.realBank progress{height:4px;width:100%;border:0;accent-color:var(--blue)}
-.realBank progress::-webkit-progress-bar{background:var(--line);border-radius:4px}
-.realBank progress::-webkit-progress-value{background:var(--blue);border-radius:4px}
-.realOrbit{height:316px;position:relative;isolation:isolate;display:grid;place-items:center;text-align:center}
-.realOrbit:before{content:"";position:absolute;background:linear-gradient(90deg,var(--blue),transparent 43%,transparent 56%,var(--iris));height:1px;width:100%;z-index:-2}
-.realRing{position:absolute;width:212px;aspect-ratio:1;border-radius:50%;border:1px solid var(--iris);box-shadow:0 0 22px #9979ff39,inset 0 0 32px #9979ff26;outline:1px dashed #9283db59;outline-offset:8px;z-index:-1}
-.realRing:before,.realRing:after{content:"";position:absolute;inset:5px -5px;border-radius:50%;border:1px solid #7cb7ff70;transform:rotate(34deg)}
-.realRing:after{transform:rotate(-54deg);inset:-7px 5px}
-.realOrbit.isBusy .realRing{animation:realSpin 3s linear infinite;border-top:3px solid var(--mint)}
-@keyframes realSpin{to{transform:rotate(360deg)}}
-.realOrbit button{position:absolute;background:var(--surface);padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px;max-width:50%;overflow-wrap:anywhere}
-.realOrbit button.realName{top:0;border:0;background:transparent;max-width:100%;font-weight:600}
-.realOrbit .realSkill{bottom:0;color:var(--mint);max-width:92%}
-.realOrbit .realStage{transform:translate(-50%,-50%);left:calc(50% - 106px);top:50%;color:var(--blue)}
-.realOrbit .realStage.execute{left:calc(50% + 53px);top:calc(50% + 92px);color:var(--hot)}
-.realOrbit .realStage.evolve{left:calc(50% + 53px);top:calc(50% - 92px);color:var(--mint)}
-.realStage i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;margin-right:5px;opacity:.6}
-.realStage.running i{animation:realSpin .75s linear infinite;opacity:1}
-.realStage.failed i{background:#ff7777}
-.realOrbit b{font:600 25px var(--mono);display:block}
-.realLog{padding:16px 20px}
-.realLog button{padding:10px 0;width:100%;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}
-.realLog button span{margin-left:auto;color:var(--blue)}
-@media(max-width:820px){
-.realStats,.realRates{grid-template-columns:repeat(2,minmax(0,1fr))}
-.realStats button,.realRates button{padding:12px}
-.realStats strong,.realRates strong{font-size:18px}
-.realRow{grid-template-columns:minmax(0,1fr);padding:14px}
-.realOrbit:before{height:100%;width:1px;background:linear-gradient(var(--blue),transparent 36%,transparent 68%,var(--iris))}
-.realOrbit .realStage{left:50%;top:calc(50% - 106px)}
-.realOrbit .realStage.execute{left:calc(50% - 75px);top:calc(50% + 75px)}
-.realOrbit .realStage.evolve{left:calc(50% + 75px);top:calc(50% + 75px)}
-.realOrbit .realSkill,.realOrbit button.realName{font-size:11px;max-width:25%;top:50%;bottom:auto;transform:translateY(-50%);padding:6px;background:var(--surface)}
-.realOrbit .realSkill{left:0}.realOrbit button.realName{right:0}
-.realOrbit>div:not(.realRing){background:var(--surface);padding:8px;border-radius:8px}
-.realLog button{font-size:11px;gap:5px;flex-wrap:wrap}
-#monitorBar small{display:none}
+#monitorBar{font:inherit;display:flex;align-items:center;gap:4px;white-space:nowrap}
+#monitorBar svg{width:14px;color:var(--dim)}
+#monitorBar:hover{color:var(--hot)}
+@media(min-width:781px){
+ [data-ref=inputs].few{grid-template-rows:24px repeat(var(--slots),minmax(0,1fr));height:calc(25% + var(--slots)*10%);top:50%;transform:translateY(-50%);bottom:auto}
+ [data-ref=inputs].few .node{max-height:104px;align-self:center;width:100%}
 }
-@media(prefers-reduced-motion:reduce){.realPanel *{animation:none!important}}
+@media(max-width:580px){#monitorBar:after{content:attr(data-mode);font-size:10px;color:var(--mint);letter-spacing:0}}
+@media(max-width:370px){#monitorBar{font-size:14px;gap:0}#monitorBar svg{width:10px}}
 </style>
 </head>
 <body>
@@ -780,8 +731,24 @@ function icon(k){
 all('[data-i]').forEach(el=>el.outerHTML=icon(el.dataset.i));
 const hot='#ff976e',iris='#b499ff',mint='#59dfbd',blue='#79baff',amber='#ffc273',red='#ff8084';
 async function boot(){
-const state=await OkAdmin.init(),esc=OkAdmin.esc
+const preview=await OkAdmin.init(),esc=OkAdmin.esc
 const connected=location.protocol!=='file:'
+const monitor=mountConsole()
+const initial=connected?await monitor.overview():null
+const preferred=connected&&sessionStorage.getItem('okloop.mode')
+const live=connected&&(preferred==='live'||(preferred!=='demo'&&initial.loops.length>0))
+function topology(stats){
+ return JSON.stringify(stats.loops.map(l=>[l.id,l.name,l.skillId,l.skill,l.inputs.map(s=>[s.id,s.name,s.mode,s.icon])]))
+}
+if(live&&initial.loops.some(l=>!l.charts))throw Error('当前服务尚未加载新版运行数据，请重启对应的 OkLoop 实例。')
+const structure=live?topology(initial):null
+const state=live?{
+ sources:initial.sources.map((s,i)=>({...s,icon:Object.hasOwn(paths,s.icon)?s.icon:'db',count:s.total,color:[hot,blue,iris,mint,amber][i%5]})),
+ loops:initial.loops.map(l=>({...l,sourceIds:l.inputs.map(s=>s.id),cursors:Object.fromEntries(l.inputs.map(s=>[s.id,s.consumed]))})),
+ skills:initial.loops.map(l=>({id:l.skillId,name:l.skill})),
+ events:[],tasks:[],logs:[]
+}:preview
+
 const preferences=connected?await (await apiFetch('/api/settings')).json():null
 async function saveSettings(data){
  const response=await apiFetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -823,7 +790,11 @@ const phases=[
 const nav=[['home','dashboard','工作台'],['schedules','clock','定时任务'],['sources','db','数据源'],['loops','activity','Loop'],['tasks','checkBox','任务中心'],['skills','book','个人 Skill']];
 $('nav').innerHTML=nav.map(([key,i,n])=>'<button class="navItem '+(key==='home'?'active':'')+'" '+(key==='home'?'data-open':'data-admin')+'="'+key+'">'+icon(i)+n+'</button>').join('');
 mountAgents()
-mountConsole()
+if(connected){
+ $('.toolbar h1').innerHTML='<button id="monitorBar" aria-label="运行总览 · 监控与工具" title="运行监控、Playground、异常记录和模式切换">运行总览'+icon('down')+'</button>'
+ $('#monitorBar').onclick=()=>monitor.tools(live)
+ $('#monitorBar').dataset.mode=live?'本机':'演示'
+}
 const fmt=n=>n.toLocaleString('en-US'),clock=(d=new Date())=>d.toTimeString().slice(0,8);
 const box=(i,c)=>'<span class="ico" style="--col:'+c+'">'+icon(i)+'</span>';
 const badge=(s,c)=>'<span class="badge" style="--col:'+c+'">'+s+'</span>';
@@ -917,6 +888,7 @@ function createLoop(config,index){
    layoutKey=key;
    inputs.style.setProperty('--slots',slots.length);
    inputs.classList.toggle('dense',slots.length>5);
+   inputs.classList.toggle('few',slots.length<=3);
    const pager=paged?'<span class="pager"><button data-page="-1" aria-label="上一页">'+icon('left')+'</button><span>'+ (page+1)+'/'+pageCount+'</span><button data-page="1" aria-label="下一页">'+icon('right')+'</button><button data-auto aria-pressed="'+rotation+'" title="自动轮播（每 10 秒）" aria-label="自动轮播">'+icon(rotation?'pause':'play')+'</button></span>':'';
    inputs.innerHTML='<div class="cap">数据采集 '+(paged?'':'<small>RECEIVER</small>')+pager+'<button data-open="db" aria-label="管理数据源" title="管理数据源">'+icon('upRight')+'</button></div>'+
      slots.map((ids,k)=>{
@@ -924,7 +896,7 @@ function createLoop(config,index){
        const [label,ic,col]=other?['其他 '+ids.length+' 个','dashboard',hot]:sources[i];
        const key=other?'group':'src'+i;
        return '<button data-ref="'+key+'" data-open="'+(other?'db':key)+'" class="node flex'+(other?' group':pins.has(i)?' pinned':'')+(warning?' warning':'')+'" title="'+label+(warning?' · 含异常数据源':'')+'">'+box(ic,col)+
-        '<span class="name">'+label+'</span><span class="backlog">积压 <b></b></span><span class="counts"><span>JSONL <b class="written"></b></span><span>已消费 <b class="consumed"></b></span></span></button>';
+        '<span class="name">'+label+'</span><span class="backlog">积压 <b></b></span><span class="counts"><span>'+(live?'入库':'JSONL')+' <b class="written"></b></span><span>已消费 <b class="consumed"></b></span></span></button>';
      }).join('');
    if(!reduced.matches)inputs.querySelectorAll('.node').forEach((e,k)=>e.animate([{opacity:.2},{opacity:1}],{duration:220+k*16}));
  }
@@ -1202,7 +1174,7 @@ for(const entry of state.logs.filter(l=>l.loopId===config.id).slice(0,8).reverse
  events[0].time=clock(new Date(entry.time));events[0].actor='OkLoop'
 }
 // Seed the preview, then append the actual batch sizes and cumulative totals.
-const history=metrics.map((_,i)=>Array.from({length:32},(v,k)=>{
+const history=live?config.charts:metrics.map((_,i)=>Array.from({length:32},(v,k)=>{
  if(i<2)return Math.round(11+7*sin(k*.61+i*2)+rnd()*15+k*.26);
  const count=i===2?byState(3).length:learned;
  const elapsed=31-k;
@@ -1221,11 +1193,11 @@ function chart(i,v){
  const svg=edge.ownerSVGElement;
  svg.setAttribute('aria-hidden','true');
  const label=['每批采集量','每轮分析量','累计完成任务','累计沉淀经验'][i];
- svg.closest('button').title=label+' · 最近 '+a.length+' 次记录';
+ svg.closest('button').title=live?['按小时入库','按小时分析','按小时执行成功','按小时写入经验'][i]+' · 最近 24 小时':label+' · 最近 '+a.length+' 次记录';
  fill.setAttribute('d',d+'V52H0Z');edge.setAttribute('d',d);
 }
 metrics.forEach((_,i)=>chart(i));
-const eventsHTML=list=>list.map(e=>'<button class="line" data-open="event'+e.id+'"><time>'+e.time+'</time>'+badge(labels[e.kind],hues[e.kind])+'<span class="eventText">'+e.message+'</span><span class="agent">'+e.actor+'</span></button>').join('')||'<div class="empty">等待下一条模拟记录</div>';
+const eventsHTML=list=>list.map(e=>'<button class="line" data-open="event'+e.id+'"><time>'+e.time+'</time>'+badge(labels[e.kind],hues[e.kind])+'<span class="eventText">'+e.message+'</span><span class="agent">'+e.actor+'</span></button>').join('')||(live?'<div class="empty">暂无运行记录</div>':'<div class="empty">等待下一条模拟记录</div>');
 const activity=()=>events.filter(e=>filter===-1||e.kind===filter);
 function refreshLog(){
  const feed=$('#events'),html=eventsHTML(activity().slice(0,visibleEvents));
@@ -1280,26 +1252,80 @@ function updateCounts(){
    node.classList.toggle('lit',packets.some(p=>p.path==='in'&&p.born+p.duration>t&&ids.some(i=>p.volumes.has(i))))
  })
 }
+// Counters and packets share the same snapshot. The first paint never replays old work.
+let snapshot=null
+const outputStates=[['pending','approved'],['running'],['waiting_hitl'],['succeeded'],['failed']]
+const outputCount=(row,i)=>outputStates[i].reduce((n,key)=>n+(row.statuses[key]||0),0)
+function sync(row){
+ const previous=snapshot
+ snapshot=row
+ const volumes=new Map()
+ let consumed=0
+ row.inputs.forEach((source,i)=>{
+   const old=previous?.inputs[i]
+   if(old&&source.total>old.total)volumes.set(i,source.total-old.total)
+   if(old)consumed+=Math.max(0,source.consumed-old.consumed)
+   sources[i][3]=source.total
+   storedTotals.set(sources[i],source.total)
+   counters[i].consumed=source.consumed
+ })
+ const animated=!paused&&!reduced.matches
+ if(animated&&volumes.size)packets.push({path:'in',volumes,duration:1.6,born:t})
+ if(animated&&consumed){
+   pulse('ingest',consumed,1.2)
+   pulse('ring0',consumed,1.6,1.2)
+ }
+ if(previous&&animated){
+   states.forEach((_,i)=>{
+     const n=outputCount(row,i)-outputCount(previous,i)
+     if(n>0){
+       pulse('dispatch',n,.9);pulse('out'+i,n,1.2,.9)
+       if(i===3||i===4)pulse('ring1',n,1.5)
+     }
+   })
+   const n=row.learned-previous.learned
+   if(n>0){pulse('ring2',n,1.6);pulse('skill',n,1,1.6);pulseSkill()}
+ }
+ row.stages.forEach((s,i)=>work[i]=s.status==='running'?1:0)
+ learned=row.learned
+ round=row.rounds
+ events=row.activity.map((a,i)=>{
+   const src=row.inputs.findIndex(s=>s.id===a.sourceId)
+   const phase=row.stages.findIndex(s=>s.stage===a.stage)
+   const status={running:'运行中',failed:'失败',succeeded:'完成',interrupted:'中断'}[a.status]||a.status
+   return {id:i+1,time:clock(new Date(a.at)),kind:phase+1,entry:a,
+     message:src>=0?sources[src][0]+' · '+esc(a.title):phases[phase][0]+' · '+esc(status),
+     actor:src>=0?'Receiver':'OkLoop'}
+ })
+ row.charts.forEach((values,i)=>{history[i]=values;chart(i)})
+ refresh();updateRound()
+}
 function refresh(){
  updateCounts();updateQueue();
  phases.forEach(([n],i)=>{
    const el=$('#phase'+i);el.classList.toggle('lit',work[i]>0);
    const load=el.querySelector('.load'),busy=work[i]>0;
-   const status=busy?'处理中 '+fmt(work[i])+[' 条',' 项',' 条'][i]:'休息中';
+   const status=busy&&live?'处理中':busy?'处理中 '+fmt(work[i])+[' 条',' 项',' 条'][i]:'休息中';
    if(load.title!==status){
      load.title=status;el.setAttribute('aria-label',phases[i][0]+' · '+status);
-     load.innerHTML=busy?'<svg aria-hidden="true" viewBox="0 0 24 24" style="stroke-width:3"><path d="M12 3a9 9 0 1 1-9 9"/><circle cx="6" cy="5" r="1.5" fill="currentColor"/></svg>'+fmt(work[i]):icon('moon')
+     load.innerHTML=busy?'<svg aria-hidden="true" viewBox="0 0 24 24" style="stroke-width:3"><path d="M12 3a9 9 0 1 1-9 9"/><circle cx="6" cy="5" r="1.5" fill="currentColor"/></svg>'+(live?'':fmt(work[i])):icon('moon')
    }
  });
  states.forEach((s,i)=>{
+   if(live){
+     flip($('#out'+i+' .qty'),outputCount(snapshot,i))
+     const latest=outputStates[i].map(k=>snapshot.latest[k]).filter(Boolean).sort((a,b)=>b.updated-a.updated)[0]
+     $('#out'+i+' small').textContent=latest?.title||'暂无任务'
+     return
+   }
    const list=byState(i).sort((a,b)=>b.stamp.localeCompare(a.stamp));flip($('#out'+i+' .qty'),list.length);
    $('#out'+i+' small').textContent=list[0]?.title||'暂无任务';
  });
- [total(),analyzed(),byState(3).length,learned].forEach((v,i)=>flip($('#num'+i),v));
+ [total(),analyzed(),live?outputCount(snapshot,3):byState(3).length,learned].forEach((v,i)=>flip($('#num'+i),v));
  refreshLog()
 }
-refresh();
 const lit=new Map();
+if(live)sync(config);else refresh();
 function light(key,seconds=.72){const el=$('#'+key);el.classList.add('lit');lit.set(el,t+seconds)}
 let batch=null,step=0,deadline=config.offset,forced=false,queued=false;
 function pulseSkill(){
@@ -1310,6 +1336,13 @@ function pulseSkill(){
 const periods=[1.35,1.35,2.2,1.45,2.1,2.1,1.05];
 // Remaining time is measured in simulation seconds, so pausing freezes the clock too.
 function updateRound(){
+ if(live){
+   const busy=work.findIndex(Boolean)
+   $('#roundNo').textContent='已分析 '+fmt(round)+' 轮'
+   $('#roundState').textContent=busy>=0?phases[busy][0]+'中':snapshot.enabled?'调度中':'手动'
+   $('#roundNext').textContent=''
+   return
+ }
  const stageNames=['本轮完成','采集中','入库中','分析中','分发中','执行中','进化中'];
  const remaining=Math.max(0,deadline-t)+(step?periods.slice(step,queued?-1:undefined).reduce((a,b)=>a+b,0):0);
  const fields=[
@@ -1405,9 +1438,9 @@ function run(){
  if(step===0){forced=true;deadline=t}else queued=true
 }
 function tick(delta){
- if(!config.enabled)return;
+ if(!live&&!config.enabled)return;
  t+=delta;
- if(t>=deadline)simulate();
+ if(!live&&t>=deadline)simulate();
  updateRound();
  for(let [el,end] of lit)if(t>end){el.classList.remove('lit');lit.delete(el)}
  for(const p of packets)if(!p.lit&&p.path.startsWith('out')&&t-p.born>=p.duration-.06){light(p.path);p.lit=true}
@@ -1543,7 +1576,8 @@ async function act(action){
  else{drawer.close();toast('模拟任务'+msg)}
  if(q.s===0){pulse('out0',1);light('out0')}
 }
-return {root,stage,measure,tick,view,receive,act,pin,moveSource,run,directory,selectFilter,updateRound,
+return {root,stage,measure,tick,view,receive,act,pin,moveSource,run,directory,selectFilter,updateRound,sync,
+ openLive:key=>monitor.openNode({...snapshot,name:state.loops[index].name},key,key.startsWith('event')?events[Number(key.slice(5))-1]?.entry:null),
  snapshot:()=>({
    id:config.id,name:state.loops[index].name,visible:!stage.hidden,paused:paused||!config.enabled,
    round,phase:$('#roundState').textContent,work,learned,
@@ -1563,6 +1597,7 @@ function updateInbox(){
 }
 updateInbox()
 if(!controllers.length){
+ $('.viewPicker').style.display='none'
  workspace.innerHTML='<button class="tool primary" data-admin="loops">创建 Loop</button>'
  $('#run').disabled=true
 }
@@ -1572,8 +1607,9 @@ window.addEventListener('okloop-detail',e=>{
  openDetail(e.detail)
 })
 const picker=$('.viewPicker'),menu=$('#loopMenu'),viewButton=$('#view');
-const savedLoops=loadPreference('visibleLoops');
-const selectedLoops=new Set(configs.flatMap((c,i)=>!Array.isArray(savedLoops)||savedLoops.includes(c.name)?[i]:[]));
+const selectionKey=live?'monitorLoops':'visibleLoops';
+const savedLoops=loadPreference(selectionKey);
+const selectedLoops=new Set(configs.flatMap((c,i)=>!Array.isArray(savedLoops)||savedLoops.includes(live?c.id:c.name)?[i]:[]));
 function selectAll(){configs.forEach((_,i)=>selectedLoops.add(i))}
 if(!selectedLoops.size)selectAll();
 $('#loopOptions').innerHTML=configs.map((c,i)=>'<label><input type="checkbox" value="'+i+'">'+c.name+'</label>').join('');
@@ -1581,7 +1617,7 @@ function showSelection(){
  const count=selectedLoops.size,full=count===configs.length;
  multi=count>1;
  const first=configs.findIndex((_,i)=>selectedLoops.has(i));
- const label=full?'全部 Loop':multi?'已选 '+count+' 个':configs[first].name;
+ const label=full?'全部 Loop':multi?'已选 '+count+' 个':state.loops[first].name;
  viewButton.querySelector('span').textContent=label;
  viewButton.setAttribute('aria-label','选择展示的 Loop，当前为'+label);
  $('#selectAll').disabled=full;
@@ -1593,7 +1629,7 @@ function showSelection(){
  if(!selectedLoops.has(active))active=first;
  controllers.forEach((c,i)=>c.root.hidden=c.stage.hidden=!selectedLoops.has(i));
  controllers.forEach(c=>c.measure());
- savePreference('visibleLoops',full?null:[...selectedLoops].map(i=>configs[i].name))
+ savePreference(selectionKey,full?null:[...selectedLoops].map(i=>live?configs[i].id:configs[i].name))
 }
 function toggleMenu(open){
  menu.hidden=!open;
@@ -1628,6 +1664,7 @@ function approvalView(){
 // The drawer can navigate to a task in a hidden Loop. Its owner is independent of the summary.
 function openDetail(id,owner=active){
  if(id==='home'){window.scrollTo({top:0,behavior:'smooth'});controllers.forEach(c=>c.selectFilter(-1));return}
+ if(live){controllers[owner]?.openLive(id);return}
  if(!drawer.open)stack.length=0;
  stack.push({id,owner});
  renderDetail()
@@ -1669,9 +1706,9 @@ document.addEventListener('click',e=>{
 });
 function pause(val){
  paused=val;document.body.classList.toggle('paused',val);
- $('.status').textContent=val?'模拟已暂停':'模拟运行中';
+ $('.status').textContent=live?(val?'动画已暂停':'本机实时'):val?'模拟已暂停':'模拟运行中';
  $('#pause').innerHTML=icon(val?'play':'pause')+'<span>'+(val?'继续':'暂停')+'</span>';
- $('#pause').setAttribute('aria-label',val?'继续':'暂停');controllers.forEach(c=>c.updateRound())
+ $('#pause').setAttribute('aria-label',(val?'继续':'暂停')+(live?'动画':''));$('#pause').title=live?'仅控制动画，后台调度保持运行':'';controllers.forEach(c=>c.updateRound())
 }
 $('#pause').onclick=()=>pause(!paused);
 let pendingRuns=0;
@@ -1680,6 +1717,7 @@ function finishRun(){
  $('#run').disabled=false;$('#run span').textContent='运行一轮';toast('模拟完成 · 记录已更新')
 }
 $('#run').onclick=()=>{
+ if(live)return monitor.confirmRound(configs.filter((_,i)=>selectedLoops.has(i)).map(l=>l.id),refreshMonitor)
  pause(false);
  const targets=controllers.filter((c,i)=>!c.stage.hidden&&configs[i].enabled);
  if(!targets.length){toast('当前 Loop 已停用');return}
@@ -1689,7 +1727,28 @@ $('#run').onclick=()=>{
  toast('当前轮结束后，'+targets.length+' 个 Loop 将各运行一轮')
 };
 pause(matchMedia('(prefers-reduced-motion: reduce)').matches);
-if(location.protocol!=='file:'){
+let polling=false
+async function refreshMonitor(){
+ if(!live||polling||document.hidden)return
+ polling=true
+ try{
+   const next=await monitor.overview()
+   if(topology(next)!==structure){
+     if(!document.querySelector('dialog[open]'))location.reload()
+     return
+   }
+   next.loops.forEach((row,i)=>controllers[i].sync(row))
+   $('.status').textContent=paused?'动画已暂停':'本机实时'
+ }catch(e){
+   $('.status').textContent='连接中断'
+ }finally{polling=false}
+}
+if(live){
+ setInterval(refreshMonitor,2500)
+ document.addEventListener('visibilitychange',refreshMonitor)
+ $('#admin').addEventListener('close',refreshMonitor)
+}
+if(connected&&!live){
  const publishLive=()=>apiFetch('/api/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:state.revision,loops:controllers.map(c=>c.snapshot())})}).catch(()=>{})
  publishLive()
  setInterval(()=>{if(!document.hidden)publishLive()},2500)

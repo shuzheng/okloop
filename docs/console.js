@@ -314,16 +314,19 @@ function mountConsole() {
       )
     }
   }
-  async function flowHistory(f) {
+  async function flowHistory(f, stage) {
     const rows = await call('flow.history', f.id)
-    page(f.name + ' · 阶段历史')
+    page(f.name + ' · ' + (stageNames[stage] || '阶段') + '历史')
     buttons({ 返回: flows })
+    if (!rows.some((row) => !stage || stage === row.stage))
+      body.insertAdjacentHTML('beforeend', '<p>暂无阶段记录</p>')
     for (const row of rows) {
+      if (stage && stage !== row.stage) continue
       const links = {}
       for (const d of row.detail?.decisions || [])
         for (const id of d.eventIds)
           links['原文 ' + id.slice(-6)] = async () =>
-            inspect('事件依据', await call('receiver.event', id), () => flowHistory(f))
+            inspect('事件依据', await call('receiver.event', id), () => flowHistory(f, stage))
       card(stageNames[row.stage] + ' · ' + row.status, date(row.started), links, show(row.detail))
     }
   }
@@ -487,298 +490,118 @@ function mountConsole() {
           }),
       })
   }
-  const toolbar = document.createElement('div')
-  toolbar.id = 'monitorBar'
-  toolbar.className = 'flex'
-  toolbar.innerHTML =
-    '<h1>本机运行监控</h1><small></small><button class="tool" data-admin="choose">选择 Loop</button><button class="tool" data-admin="play">Playground</button><button class="tool" data-admin="errors">异常记录</button><button class="tool primary"></button>'
-  const panel = document.createElement('div')
-  panel.className = 'realPanel'
-  panel.hidden = true
-  const main = document.querySelector('main')
-  main.prepend(toolbar, panel)
-  const toggle = toolbar.querySelector('.primary')
-  const hint = toolbar.querySelector('small')
-  let live = null,
-    last = ''
-  const metric = (v) => (v == null ? '不可用' : v.toLocaleString())
-  const pct = (v) => (v == null ? '暂无样本' : v + '%')
-  function switchMode(value) {
-    live = value
-    panel.hidden = !value
-    document.body.classList.toggle('monitoring', value)
-    toggle.textContent = value ? '查看演示' : '本机监控'
-    toolbar.querySelector('h1').textContent = value ? '本机运行监控' : '工作台 · 演示'
-    if (!value) window.dispatchEvent(new Event('resize'))
-  }
-  function spark(values) {
-    const max = Math.max(1, ...values)
-    return (
-      '<svg viewBox="0 0 230 50" preserveAspectRatio="none" aria-hidden="true"><polyline vector-effect="non-scaling-stroke" points="' +
-      values.map((v, i) => i * 10 + ',' + (47 - (44 * v) / max)).join(' ') +
-      '"/></svg>'
-    )
-  }
-  let selected = []
-  try {
-    selected = JSON.parse(localStorage.getItem('okloop.liveLoops')) || []
-  } catch {}
-  const picker = toolbar.querySelector('[data-admin=choose]')
-  routes.choose = async () => {
-    const loops = await call('flow.list')
-    page('选择展示的 Loop', '<p>可多选。上方指标统计所有 Loop，选择只影响流程图。</p>')
-    form(
-      [['ids', '展示范围', options(loops), selected.length ? selected : loops.map((l) => l.id)]],
-      {},
-      async (d) => {
-        if (!d.ids.length) throw Error('至少选择一个 Loop')
-        selected = d.ids.length === loops.length ? [] : d.ids
-        localStorage.setItem('okloop.liveLoops', JSON.stringify(selected))
-        dialog.close()
-        await refresh()
-      },
-      '应用',
-    )
-  }
-  function draw(stats) {
-    picker.style.display = live && stats.loops.length > 1 ? '' : 'none'
-    if (!stats.loops.some((l) => selected.includes(l.id))) selected = []
-    const shown = selected.length ? stats.loops.filter((l) => selected.includes(l.id)) : stats.loops
-    picker.textContent = '选择 Loop · ' + shown.length
-
-    const { usage, evolution, trends } = stats
-    const cards = [
-      ['累计入库', stats.events, 'events', 'blue', 'sources'],
-      ['累计任务', stats.tasks, 'tasks', 'iris', 'tasks'],
-      ['成功执行', stats.success, 'success', 'mint', 'tasks'],
-      ['生效变更', evolution.applied, 'evolution', 'hot', 'skills'],
-    ]
-    const rates = [
-      ['执行成功率', pct(stats.successRate), stats.finished + ' 次成功或失败'],
-      ['人工介入率', pct(stats.interventionRate), stats.intervened + ' / ' + stats.tasks + ' 个任务'],
-      [
-        'Agent 平均耗时',
-        usage.avgMs === null ? '不可用' : metric(usage.avgMs) + ' ms',
-        usage.runs + ' 次已结束',
-      ],
-      ['已知 Token', metric(usage.tokens), usage.samples + ' 次有用量记录'],
-    ]
-    let html =
-      '<div class="realStats">' +
-      cards
-        .map(
-          ([label, num, key, color, target]) =>
-            '<button data-admin="' +
-            target +
-            '" style="color:var(--' +
-            color +
-            ')"><small>' +
-            label +
-            ' · 24h ' +
-            (key === 'evolution' ? '提案' : '趋势') +
-            '</small><strong>' +
-            metric(num) +
-            '</strong>' +
-            spark(trends[key]) +
-            '</button>',
-        )
-        .join('') +
-      '</div><div class="realRates">' +
-      rates
-        .map(
-          ([label, num, sample]) =>
-            '<button data-admin="metrics"><small>' +
-            label +
-            '</small><strong>' +
-            num +
-            '</strong><small>' +
-            sample +
-            '</small></button>',
-        )
-        .join('') +
-      '</div>'
-    function bank(rows) {
-      return (
-        '<div class="realBank"><small>数据源 · 入库 / 已消费</small>' +
-        rows
-          .map(
-            (r) =>
-              '<button data-src="' +
-              esc(r.id) +
-              '"><span>' +
-              icon(['db', 'terminal', 'clock', 'book', 'activity'].includes(r.icon) ? r.icon : 'db') +
-              ' ' +
-              esc(r.name) +
-              '</span><strong>' +
-              metric(r.total) +
-              ' / ' +
-              metric(r.consumed ?? 0) +
-              '</strong><small>' +
-              r.mode +
-              (r.enabled ? '' : ' · 暂停') +
-              (r.consumed == null ? '' : ' · 积压 ' + metric(r.total - r.consumed)) +
-              '</small><progress max="' +
-              Math.max(r.total, 1) +
-              '" value="' +
-              (r.consumed ?? 0) +
-              '"></progress></button>',
-          )
-          .join('') +
-        '</div>'
-      )
-    }
-    for (const loop of shown) {
-      const busy = loop.stages.some((s) => s.status === 'running')
-      const waiting = loop.inputs.reduce((sum, s) => sum + s.total - s.consumed, 0)
-      html +=
-        '<section class="realRow">' +
-        bank(loop.inputs) +
-        '<div class="realOrbit ' +
-        (busy ? 'isBusy' : '') +
-        '"><div class="realRing"></div><button class="realName" data-admin="loops">' +
-        esc(loop.name) +
-        (loop.enabled ? ' · 自动' : ' · 手动') +
-        '</button><div><b>' +
-        metric(waiting) +
-        '</b><small>待分析</small></div><button class="realSkill" data-admin="skills">' +
-        esc(loop.skill) +
-        '</button>'
-      html += loop.stages
-        .map(
-          (s) =>
-            '<button class="realStage ' +
-            s.stage +
-            ' ' +
-            esc(s.status) +
-            '" data-history="' +
-            loop.id +
-            '" title="' +
-            esc(s.status || '暂无记录') +
-            ' · ' +
-            date(s.started) +
-            '"><i></i>' +
-            stageNames[s.stage] +
-            '</button>',
-        )
-        .join('')
-      html +=
-        '</div><div class="realBank"><small>任务输出</small>' +
-        [
-          ['pending', '待执行'],
-          ['running', '执行中'],
-          ['waiting_hitl', '待我确认'],
-          ['succeeded', '已完成'],
-          ['failed', '失败'],
-        ]
-          .map(
-            ([key, label]) =>
-              '<button data-tasks="' +
-              loop.id +
-              '" data-state="' +
-              key +
-              '">' +
-              label +
-              '<strong>' +
-              metric((loop.statuses[key] || 0) + (key === 'pending' ? loop.statuses.approved || 0 : 0)) +
-              '</strong></button>',
-          )
-          .join('') +
-        '</div></section>'
-    }
-    if (!stats.loops.length)
-      html +=
-        '<div class="realRow">' +
-        bank(stats.sources) +
-        '<div class="realOrbit"><div class="realRing"></div><button data-admin="loops">配置 Loop</button></div><div class="realBank"><button data-admin="sources">管理数据源</button><button data-admin="skills">个人 Skill</button></div></div>'
-    html +=
-      '<div class="realLog"><h3>阶段动态</h3><small>进化候选 ' +
-      evolution.candidates +
-      ' · 待审变更 ' +
-      evolution.pending +
-      '</small>' +
-      stats.recent
-        .map(
-          (r) =>
-            '<button data-admin="loops"><small>' +
-            date(r.started) +
-            '</small>' +
-            esc(r.name) +
-            ' · ' +
-            esc(stageNames[r.stage]) +
-            '<span>' +
-            esc(
-              {
-                succeeded: '成功',
-                failed: '失败',
-                skipped: '无增量',
-                running: '运行中',
-                interrupted: '异常中断',
-              }[r.status] || r.status,
-            ) +
-            '</span></button>',
-        )
-        .join('') +
-      '</div>'
-    if (last !== html) {
-      const scroll = [...panel.querySelectorAll('.realBank')].map((b) => b.scrollTop)
-      const values = () => [...panel.querySelectorAll('strong,.realOrbit b')]
-      const prior = values().map((el) => el.textContent)
-      panel.innerHTML = last = html
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-        values().forEach((el, i) => {
-          if (prior[i] && el.textContent !== prior[i])
-            el.animate(
-              [
-                { transform: 'rotateX(-80deg)', opacity: 0.3 },
-                { transform: 'rotateX(0)', opacity: 1 },
-              ],
-              320,
-            )
-        })
-      panel.querySelectorAll('.realBank').forEach((b, i) => (b.scrollTop = scroll[i] || 0))
-    }
-  }
-  async function refresh() {
-    try {
-      const stats = await call('monitor.overview')
-      if (live === null) switchMode(!!stats.loops.length || !!stats.sources.length)
-      draw(stats)
-      hint.textContent = '本机更新 ' + new Date(stats.now).toLocaleTimeString('zh-CN', { hour12: false })
-    } catch (e) {
-      hint.textContent = e.message
-    }
-  }
-  toggle.onclick = () => {
-    switchMode(!live)
-    refresh()
-  }
-  refresh()
-  setInterval(() => {
-    if (!document.hidden && live) refresh()
-  }, 4000)
-  panel.addEventListener('click', (e) => {
-    const b = e.target.closest('button')
-    if (!b) return
-    const { src, history, tasks, state } = b.dataset
+  // The diagram owns the layout and animation. This drawer only handles live actions.
+  const overview = () => call('monitor.overview', null, { workbench: true })
+  function tools(live) {
     handle(async () => {
-      if (src) await events(src)
-      if (history) await flowHistory((await call('flow.list')).find((f) => f.id === history))
-      if (tasks) {
-        if (state === 'waiting_hitl') return work(true)
-        const back = async () => {
-          const rows = await call('work.list', tasks, { status: state })
-          if (state === 'pending') rows.push(...(await call('work.list', tasks, { status: 'approved' })))
-          page(states[state])
-          for (const t of rows) card(t.content, states[t.status], { 详情: () => taskDetail(t.id, back) })
-        }
-        await back()
-      }
+      const s = await overview()
+      const percent = (n) => (n == null ? '暂无样本' : n + '%')
+      page('运行监控', '<p>本机数据 · ' + date(s.now) + '</p>')
+      buttons({
+        [live ? '查看演示' : '本机监控']: () => {
+          sessionStorage.setItem('okloop.mode', live ? 'demo' : 'live')
+          location.reload()
+        },
+        Playground: routes.play,
+        异常记录: routes.errors,
+        指标口径: routes.metrics,
+      })
+      card(
+        '任务执行',
+        '成功率 ' +
+          percent(s.successRate) +
+          ' · ' +
+          s.success +
+          ' / ' +
+          s.finished +
+          ' 次 · 人工介入率 ' +
+          percent(s.interventionRate),
+        { 任务中心: () => work() },
+      )
+      card(
+        'Agent 用量',
+        '平均耗时 ' +
+          (s.usage.avgMs == null ? '不可用' : s.usage.avgMs + ' ms') +
+          ' · Token ' +
+          (s.usage.tokens ?? '不可用') +
+          ' · 有用量记录 ' +
+          s.usage.samples +
+          ' / ' +
+          s.usage.runs +
+          ' 次',
+        {},
+      )
+      card(
+        '个人 Skill',
+        '候选 ' +
+          s.evolution.candidates +
+          ' · 待审 ' +
+          s.evolution.pending +
+          ' · 生效变更 ' +
+          s.evolution.applied,
+        { 查看: personal },
+      )
+      card('采集事件', s.events + ' 条 · ' + s.sources.length + ' 个数据源', { 跨源检索: () => events() })
     })()
-  })
+  }
+  function openNode(loop, key, entry) {
+    handle(async () => {
+      if (entry?.sourceId)
+        return inspect('事件详情', await call('receiver.event', entry.id), () => events(entry.sourceId))
+      if (entry || key === 'history' || key.startsWith('phase'))
+        return flowHistory(loop, entry?.stage || Object.keys(stageNames)[Number(key.slice(5))])
+      if (key.startsWith('src')) return events(loop.inputs[Number(key.slice(3))].id)
+      if (key === 'db') return sources()
+      if (key === 'loop') return flows()
+      if (key === 'skill') return changes({ id: loop.skillId, name: loop.skill })
+      if (key === 'out2') return work(true)
+      const status = ['pending', 'running', 'waiting_hitl', 'succeeded', 'failed'][Number(key.slice(3))]
+      const back = async () => {
+        const rows = await call('work.list', loop.id, { status })
+        if (status === 'pending') rows.push(...(await call('work.list', loop.id, { status: 'approved' })))
+        page(loop.name + ' · ' + (states[status] || '任务中心'), rows.length ? '' : '<p>暂无任务</p>')
+        for (const t of rows) card(t.content, states[t.status], { 详情: () => taskDetail(t.id, back) })
+      }
+      return back()
+    })()
+  }
+  function confirmRound(ids, refresh) {
+    handle(async () => {
+      const selected = (await call('flow.list')).filter((f) => ids.includes(f.id))
+      const stages = (f) => Object.keys(stageNames).filter((k) => f[k + 'Agent'])
+      page(
+        '运行一轮',
+        '<p>依次触发以下真实阶段，包括仅手动运行的 Loop。可能调用模型、执行任务及写入个人 Skill。定时计划保持不变。</p>',
+      )
+      for (const f of selected)
+        card(
+          f.name,
+          stages(f)
+            .map((k) => stageNames[k])
+            .join(' → '),
+          {},
+        )
+      buttons({
+        确认运行:
+          selected.length &&
+          (async () => {
+            const results = []
+            for (const f of selected)
+              for (const k of stages(f)) {
+                const r = await call('flow.' + k, f.id)
+                results.push(f.name + ' · ' + stageNames[k] + (r.skipped ? ' · 无增量' : ' · 已结束'))
+                await refresh()
+              }
+            if (dialog.open) page('运行结果', show(results.join('\n')))
+          }),
+        取消: () => dialog.close(),
+      })
+    })()
+  }
   routes.metrics = () =>
     page(
       '指标口径',
-      '<p>趋势按入库或记录时间分 24 个整点小时桶，最后一桶为当前小时。大数字为累计值。</p><p>执行成功率 = 成功执行记录 ÷ 成功与失败记录之和。人工介入率 = 有人工任务操作的任务数 ÷ 全部任务数。</p><p>Agent 耗时取已结束且有耗时的运行均值。Token 仅累计返回用量的调用。没有样本时不估算。</p>',
+      '<p>四条折线按小时统计入库事件、分析事件、成功执行和写入经验，最后一格为当前小时。节点上的数字是该 Loop 的当前总量，经验按关联 Skill 统计。</p><p>执行成功率 = 成功执行记录 ÷ 成功与失败记录之和。人工介入率 = 有人工任务操作的任务数 ÷ 全部任务数。</p><p>Agent 耗时取已结束且有耗时的运行均值。Token 仅累计返回用量的调用。没有样本时不估算。</p>',
     )
   routes.errors = async () => {
     const rows = await call('monitor.errors')
@@ -856,4 +679,5 @@ function mountConsole() {
     },
     true,
   )
+  return { overview, tools, openNode, confirmRound }
 }

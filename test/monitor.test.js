@@ -47,6 +47,14 @@ test('same events, prompt comparison without mutations, metrics reconcile with p
     2,
   )
   assert.equal(stats.loops[0].inputs[0].consumed, 1)
+  const row = (await call('monitor.overview', null, { workbench: true })).loops[0]
+  assert.deepEqual(
+    row.charts.map((series) => series.reduce((a, b) => a + b, 0)),
+    [2, 1, 1, 0],
+  )
+  assert.equal(row.rounds, 1)
+  assert.equal(row.latest.succeeded.title, 'test')
+  assert.ok(row.activity.some((a) => a.stage === 'execute'))
   assert.equal(
     decode('codex', '{"type":"turn.completed","usage":{"input_tokens":15,"output_tokens":2}}').tokens,
     17,

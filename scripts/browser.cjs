@@ -130,14 +130,20 @@ const cli = (...args) =>
     await click('进化')
     await admin.getByText('经验库', { exact: true }).waitFor()
     await click('关闭管理')
-    await p.locator('#monitorBar .primary').click()
-    await p.locator('.realRow .realStage.analyze').waitFor()
-    await p.locator('#monitorBar [data-admin=play]').click()
+    assert.equal(cli('live').data.loops.length, 2)
+    await p.click('#monitorBar')
+    await Promise.all([p.waitForEvent('load'), click('本机监控')])
+    await p.locator('.loopRow [data-ref=phase0]').waitFor()
+    assert.equal(await p.locator('.loopRow').count(), 1)
+    assert.equal(await p.locator('.loopRow canvas').count(), 1)
+    await p.click('#monitorBar')
+    await click('Playground')
     await click('比较两版')
     await admin.getByText('回放结果 · 未写入').waitFor()
     await admin.getByText(/1 次模拟执行/).waitFor()
     await click('关闭管理')
-    await p.locator('#monitorBar [data-admin=errors]').click()
+    await p.click('#monitorBar')
+    await click('异常记录')
     await admin.getByText(/最近 100 条/).waitFor()
     await click('关闭管理')
     // Run the entire installed workflow against a deterministic local CLI.
@@ -181,7 +187,19 @@ const cli = (...args) =>
     await click('关闭管理')
     cli('settings', 'update', '--json', '{"theme":"dark"}')
     await p.reload()
-    await p.locator('.realRow .realStage.execute').waitFor()
+    await p.locator('.loopRow [data-ref=phase1]').waitFor()
+    assert.equal(await p.locator('.loopRow .metric').count(), 4)
+    assert.equal(await p.locator('.loopRow .written').textContent(), '2')
+    assert.equal(await p.locator('.loopRow .consumed').textContent(), '1')
+    assert.equal(await p.locator('[data-ref=out3] .qty').textContent(), '1')
+    await p.click('[data-ref=out3]')
+    await admin.getByText('核对采集结果').waitFor()
+    await click('关闭管理')
+    await p.click('[data-ref=src0]')
+    await admin.getByText(/demo-followup/).waitFor()
+    await click('关闭管理')
+    await p.click('#run')
+    await click('取消')
     if (process.env.OK_PREVIEW_DIR)
       await p.screenshot({
         path: path.join(process.env.OK_PREVIEW_DIR, 'okloop-monitor.png'),
@@ -201,7 +219,42 @@ const cli = (...args) =>
         String(width),
       )
     }
-    assert.equal(cli('live').data.loops.length, 2)
+    assert.equal(await p.locator('.loopRow .written').textContent(), '2')
+    // A live refresh must update the existing row, without starting a simulated round.
+    await p.click('#pause')
+    await fetch(token.url, {
+      method: 'POST',
+      headers: { Authorization: token.Authorization },
+      body: '{"text":"later"}',
+    })
+    await p.waitForFunction(() => document.querySelector('.written')?.textContent === '3')
+    assert.equal(await p.locator('.consumed').textContent(), '1')
+    assert.equal(await p.locator('[data-ref=queued]').textContent(), '2')
+    await p.click('#pause')
+    await p.click('[data-ref=phase0]')
+    await admin.getByText('example loop · 分析历史').waitFor()
+    await click('关闭管理')
+    const shared = core('flow.create', null, {
+      name: 'another',
+      sourceIds: flow.sourceIds,
+      skillId: flow.skillId,
+      analyzeAgent: profile.id,
+    })
+    await p.waitForFunction(() => document.querySelectorAll('.loopRow').length === 2, null, {
+      timeout: 8000,
+    })
+    assert.deepEqual(await p.locator('.consumed').allTextContents(), ['1', '0'])
+    await p.click('#view')
+    await p.locator('#loopOptions input').first().uncheck()
+    assert.equal(await p.locator('.loopRow:visible').count(), 1)
+    await p.click('#selectAll')
+    await p.click('#view')
+    assert.equal(await p.locator('.loopRow:visible').count(), 2)
+    assert.equal(core('flow.cursors', shared.id)[0].seq, 0)
+    await p.click('#monitorBar')
+    await Promise.all([p.waitForEvent('load'), click('查看演示')])
+    await p.locator('.loopRow .phase').first().waitFor()
+    assert.equal(await p.locator('.toolbar .status').textContent(), '模拟运行中')
     await p.close()
     assert.equal(cli('status').pid, a.pid)
     assert.deepEqual(err, [])

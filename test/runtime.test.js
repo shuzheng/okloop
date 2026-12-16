@@ -97,7 +97,7 @@ test('authenticated daemon shares agent jobs with headless clients', async (t) =
   await sleep(500)
   assert.equal((await cli('agents', 'result', job.data.id)).data.status, 'cancelled')
   const last = await run()
-  await cli('restart')
+  await cli('restart', '--port', '0')
   assert.equal((await cli('agents', 'result', last.data.id)).data.status, 'cancelled')
   await assert.rejects(cli('agents', 'delete', id), /--yes/)
   await cli('agents', 'delete', id, '--yes')
@@ -114,7 +114,7 @@ test('daemon restores enabled jobs, protects API and shares CLI history', async 
   )
   assert.equal((await job('run', id)).output, 'ok')
   await job('enable', id)
-  await cli('restart')
+  await cli('restart', '--port', '0')
   let history = []
   for (let i = 0; i < 30; i++) {
     history = await job('runs', id)
