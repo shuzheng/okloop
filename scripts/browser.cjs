@@ -121,6 +121,11 @@ const cli = (...args) =>
     await click('游标')
     await admin.locator('pre:has-text("seq")').waitFor()
     await click('关闭管理')
+    await p.click('#inbox')
+    await admin.getByText('暂无任务').waitFor()
+    await click('全部任务')
+    await admin.getByText('任务中心', { exact: true }).waitFor()
+    await click('关闭管理')
     for (const width of [320, 375, 390, 768, 781, 1024, 1440, 1920]) {
       await p.setViewportSize({ width, height: 900 })
       await p.waitForTimeout(70)

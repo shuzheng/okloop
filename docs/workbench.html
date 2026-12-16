@@ -1499,6 +1499,7 @@ return {root,stage,measure,tick,view,receive,act,pin,moveSource,run,directory,se
 
 controllers.push(...configs.map(createLoop));
 function updateInbox(){
+ if(location.protocol!=='file:')return
  const count=controllers.reduce((n,c)=>n+c.approvals().length,0)
  $('#inbox b').textContent=count;$('#inbox b').hidden=!count
 }

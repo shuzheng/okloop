@@ -10,9 +10,9 @@ npm start
 
 打开输出中的 `loginUrl`，链接仅供本机使用。通过 `node bin/okloop.js stop` 停止服务。
 
-也可执行 `npm pack`，在本机执行 `npm install -g ./shuzheng-okloop-0.7.0.tgz`，之后使用 `okloop start`、`okloop status`、`okloop restart` 和 `okloop stop`。
+也可执行 `npm pack`，在本机执行 `npm install -g ./shuzheng-okloop-0.8.0.tgz`，之后使用 `okloop start`、`okloop status`、`okloop restart` 和 `okloop stop`。
 
-当前版本 v0.7.0 已交付至Loop 分析。通过工作台菜单或 core 命令操作本机数据，独立 HTML 和旧预览资源保留模拟行为。真实命令和 Agent 调用可能修改文件或产生费用。使用 `--home DIR` 或 `OKLOOP_HOME` 隔离演示环境。
+当前版本 v0.8.0 已交付至任务执行与人工介入。通过工作台菜单或 core 命令操作本机数据，独立 HTML 和旧预览资源保留模拟行为。真实命令和 Agent 调用可能修改文件或产生费用。使用 `--home DIR` 或 `OKLOOP_HOME` 隔离演示环境。
 
 - [CLI 命令和数据范围](docs/CLI.md)
 - [设计文档](docs/DESIGN.md)

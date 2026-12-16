@@ -272,7 +272,7 @@ function mountConsole() {
       })
   }
   routes.skills = personal
-  const stageNames = { analyze: '分析' }
+  const stageNames = { analyze: '分析', execute: '执行' }
   const options = (rows) => rows.map((r) => [r.id, r.name])
   async function flows() {
     const items = await call('flow.list')
@@ -358,13 +358,93 @@ function mountConsole() {
         [key + 'Prompt', label + '提示词', 'area'],
         [key + 'Ms', label + '周期 ms', 'number', 0],
       )
-    fields.push(['enabled', '启用调度', 'checkbox'])
+    fields.push(['trustExecutor', '信任自定义执行器', 'checkbox'], ['enabled', '启用调度', 'checkbox'])
     form(fields, f, async (data) => {
       await save('flow', f, data)
       await flows()
     })
   }
   routes.loops = flows
+  const states = {
+    pending: '待执行',
+    approved: '已批准',
+    waiting_hitl: '待我确认',
+    running: '执行中',
+    failed: '失败',
+    succeeded: '已完成',
+    cancelled: '已取消',
+    rejected: '已拒绝',
+  }
+  const inbox = document.querySelector('#inbox')
+  inbox.removeAttribute('data-open')
+  inbox.dataset.admin = 'inbox'
+  async function badge() {
+    const rows = await call('work.inbox')
+    const b = inbox.querySelector('b')
+    b.hidden = !rows.length
+    b.textContent = rows.length
+  }
+  badge().catch(() => {})
+  setInterval(() => {
+    if (!document.hidden) badge().catch(() => {})
+  }, 5000)
+  async function work(waiting = false, offset = 0) {
+    const rows = await call(waiting ? 'work.inbox' : 'work.list', null, { offset })
+    page(
+      waiting ? '待我确认' : '任务中心',
+      '<p>按 Loop 分组。审批后由下一轮执行，运行中断时请先核对外部状态。</p>',
+    )
+    buttons({
+      [waiting ? '全部任务' : '待我确认']: () => work(!waiting),
+      刷新: () => work(waiting, offset),
+      操作审计: async () => inspect('操作审计', await call('work.audit'), () => work(waiting, offset)),
+    })
+    if (!rows.length) body.insertAdjacentHTML('beforeend', '<p>暂无任务</p>')
+    for (const group of Object.values(Object.groupBy(rows, (r) => r.loop_id))) {
+      body.insertAdjacentHTML('beforeend', '<h3>' + esc(group[0].loopName) + '</h3>')
+      for (const t of group)
+        card(t.content, t.uncertain ? '结果不确定，请核对' : states[t.status] || '待我确认', {
+          详情: () => taskDetail(t.id, () => work(waiting, offset)),
+        })
+    }
+    if (rows.length === 100 && !waiting) buttons({ 下一页: () => work(false, offset + 100) })
+  }
+  async function taskDetail(id, back) {
+    const t = await call('work.detail', id)
+    page(states[t.status], show(t.content) + show(t.error || t.result || '尚无执行结果'))
+    const act = (name, data) => async () => {
+      if (name === 'approve' && t.uncertain && !confirm('已核对外部结果并确认可以继续？')) return
+      if (['retry', 'rerun'].includes(name) && !confirm('确认重新执行？请先检查是否已产生外部操作。'))
+        return
+      await call('work.' + name, id, data)
+      await badge()
+      await back()
+    }
+    const wait = t.status === 'waiting_hitl',
+      editable = wait || ['approved', 'pending'].includes(t.status)
+    buttons({
+      返回: back,
+      批准: wait && act('approve', { verified: true }),
+      拒绝: wait && act('reject'),
+      取消: (editable || t.status === 'running') && act('cancel'),
+      重试: t.status === 'failed' && act('retry'),
+      重新执行: ['succeeded', 'cancelled', 'rejected'].includes(t.status) && act('rerun'),
+    })
+    if (wait) form([['text', '补充信息', 'area']], {}, (data) => act('supplement', data)(), '补充')
+    if (editable)
+      form(
+        [['text', '任务内容', 'area']],
+        { text: t.content },
+        (data) => act('edit', data)(),
+        '修改并待审',
+      )
+    body.insertAdjacentHTML(
+      'beforeend',
+      '<p>反馈、事件依据及执行记录</p>' + show({ feedback: t.feedback, events: t.events, logs: t.logs }),
+    )
+  }
+  routes.tasks = () => work()
+  routes.inbox = () => work(true)
   routes.sources = sources
   document.addEventListener(
     'click',

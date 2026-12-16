@@ -1,4 +1,4 @@
-# OkLoop v0.7.0 命令行
+# OkLoop v0.8.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -159,3 +159,7 @@ okloop core personal.create --json '{"name":"me","root":"/absolute/path"}' 导�
 ## v0.7.0
 
 okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","batch":20,"first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt、Ms。周期为 0 仅手动执行，其他至少 1000 ms。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，覆盖本批全部事件。每批 1 至 100 条，提示词总长上限 65536 字符，超限时调小批量。
+
+## v0.8.0
+
+flow.execute ID 串行消费已审批和待执行任务。默认只允许自动检测到的内置命令且无额外参数。trustExecutor 显式允许受信自定义执行程序，程序以当前用户身份运行。work.list [LOOP_ID]、work.inbox、work.detail TASK_ID 查阅任务。work.approve、reject、cancel、edit、supplement、retry、rerun 均以 work. 开头并传 TASK_ID，修改和补充用 text。结果不确定时需先核对并在批准时传 verified=true。执行器返回 status（succeeded、failed、waiting_hitl）和 result 字符串。work.audit 查看干预记录。
