@@ -1,4 +1,4 @@
-# OkLoop 工作台管理预览
+# OkLoop v0.2.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -7,9 +7,23 @@ node bin/okloop.js start
 # 也可以先执行 npm link，之后直接运行 okloop start
 ```
 
-服务在前台运行，打开输出中的 http://127.0.0.1:3210 。用 Ctrl+C 退出服务。通过 `--port` 指定其他端口。网页在未打开抽屉时约每 2.5 秒检查配置版本。直接打开 docs/workbench.html 使用浏览器独立存储，需保留同目录下的 model.js 和 management.js。
+默认以后台进程运行，打开返回的 `loginUrl` 登录。登录链接带有本机凭证，请勿转发、上传日志或截图。页面读取后清除地址栏中的凭证。重新执行 `okloop start` 可取回当前服务的链接。重启后旧凭证失效。
 
-管理命令可在浏览器和服务都关闭时使用。首次使用会自动在 `~/.okloop/data.db` 创建独立的 `workbench_preview` 表并填入演示数据。通过 `OKLOOP_HOME` 选择独立目录。工作台和 CLI 要用同一目录。当前采用单行 JSON 与 SQLite 事务保存预览模型，未迁移设计稿中的业务表。数据规模较大时不宜用作事件仓库。
+| 命令 | 行为 |
+|---|---|
+| `okloop init` | 初始化目录、数据库迁移和演示数据，重复运行保留旧数据 |
+| `okloop start` | 在当前数据目录启动单实例服务，默认端口 3210 |
+| `okloop start --port 0` | 为本次运行自动选择可用端口 |
+| `okloop start --foreground` | 前台调试，按 Ctrl+C 退出 |
+| `okloop status` | 显示服务状态、地址、PID、启动时间和持久化指标 |
+| `okloop stop` / `okloop restart` | 停止或按保存的配置重启当前目录的服务 |
+| `okloop daemon-logs` | 最近 30 条服务运行日志，停止后仍可查询 |
+| `okloop settings get` | 读取端口、主题和轮播配置 |
+| `okloop settings update --json '{"port":3211,"theme":"dark","rotation":true}'` | 保存设置，修改端口后需重启，网页刷新读取显示设置 |
+
+配置路径优先级依次为 `--home DIR`、`OKLOOP_HOME` 和 `~/.okloop`。工作台和 CLI 使用同一目录。每个实例使用独立端口。daemon.log 记录生命周期事件，daemon.json 含私密运行凭证，请勿分享。服务仅绑定 127.0.0.1，建议使用当前用户独享的本地目录。
+
+首次运行在 data.db 中建立 SQLite 业务结构、迁移记录和系统设置。当前管理模型保存在 workbench_preview 表，旧版预览数据保留。网页在未打开抽屉时约每 2.5 秒检查工作台数据版本。直接打开 docs/workbench.html 使用浏览器独立存储，需保留同目录的 model.js 和 management.js。
 
 ## 给 AI 的调用约定
 
@@ -18,7 +32,7 @@ node bin/okloop.js start
 - `create --json JSON` 新建，`update ID --json JSON` 局部更新。也可用 `--stdin` 从标准输入传入 JSON。数组按完整值替换。引用字段传 ID。
 - 写操作可加 `--dry-run` 预演和 `--if-revision N` 防止覆盖并发修改。版本冲突后重新读取再决定如何合并。预演产生的 ID 不会保存。删除需要 `delete ID --yes`。引用中的 Skill 和有任务的 Loop 受保护。删除数据源会解除各 Loop 关联、暂停相关定时任务。每个 Loop 要保留至少一个数据源。
 - `batch --stdin` 接受 1 至 200 条操作的 JSON 数组，任一失败则整体回滚。包含删除时也需要 `--yes`。对待人工确认任务，仅在用户已授权具体决定时执行 approve 或 reject。
-- `status` 返回持久化指标，`snapshot` 返回整个管理库，含命令和路径。不要把密钥写进配置或将完整快照发送给第三方。服务仅监听本机回环地址，同机其他进程可读取配置。
+- `status` 返回持久化指标，`snapshot` 返回整个管理库，含命令和路径。不要把密钥写进配置或将完整快照发送给第三方。服务仅监听本机回环地址，页面和业务 API 需要登录凭证。
 
 | 资源 | 操作及说明 |
 | --- | --- |
@@ -58,4 +72,4 @@ okloop logs list --where "{\"targetId\":\"$TASK_ID\"}"
 
 配置、手工事件、管理动作和审批会持久化。定时任务 run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。此版本没有后台调度器、文件采集器、Push 接收端或真实 Agent 运行器，也不会写入个人 Skill 目录。
 
-网页的 2× 动画和「运行一轮」在标签页内模拟增量，临时任务、图表和动态不写回数据库。使用 `okloop live` 或 `okloop live --port 3210` 查看服务端最近收到的浏览器预览，含时间戳、各阶段工作量、趋势、数据源、任务、经验和最近 25 条动态。多标签页以最近一次上报为准。浏览器关闭后快照可能过时，服务重启后清空。preview- 前缀标识临时任务，仅用于展示。主题、缩放和展示哪些 Loop 属于浏览器视图偏好。
+网页的 2× 动画和「运行一轮」在标签页内模拟增量，临时任务、图表和动态不写回数据库。使用 `okloop live` 或 `okloop live --port 3210` 查看服务端最近收到的浏览器预览，含时间戳、各阶段工作量、趋势、数据源、任务、经验和最近 25 条动态。多标签页以最近一次上报为准。浏览器关闭后快照可能过时，服务重启后清空。preview- 前缀标识临时任务，仅用于展示。展示哪些 Loop 属于浏览器视图偏好。

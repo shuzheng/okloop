@@ -1,6 +1,6 @@
 {
   "name": "@shuzheng/okloop",
-  "version": "0.2.0-preview.1",
+  "version": "0.2.0",
   "type": "commonjs",
   "bin": {
     "okloop": "bin/okloop.js"
@@ -20,7 +20,8 @@
   "scripts": {
     "start": "node bin/okloop.js start",
     "test": "node --test",
-    "dev": "node bin/okloop.js start --foreground"
+    "dev": "node bin/okloop.js start --foreground",
+    "test:pack": "node scripts/accept-pack.cjs"
   },
   "license": "MIT"
 }

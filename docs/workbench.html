@@ -604,6 +604,7 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 #settings label{display:flex;justify-content:space-between;align-items:center;margin:20px 0;gap:10px}
 #settings select,#settings input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:118px;color:inherit}
 #settings p{font-size:12px;line-height:1.7;color:var(--sub)}
+#settings details{font-size:13px;margin-top:16px;cursor:pointer}#settings pre{max-height:170px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--sub)}
 #settings output{color:var(--hot)}
 @media(max-width:440px){.user{gap:4px}.user time{display:none}}
 </style>
@@ -668,6 +669,7 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 <label>默认主题<select name="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
 <label>数据源自动轮播<input type="checkbox" name="rotation"></label>
 <p>端口设为 0 时自动分配。修改端口后运行 okloop restart 生效，主题与轮播设置保存后刷新生效。</p>
+<details><summary>运行日志 · 最近 30 条</summary><pre></pre></details>
 <output role="alert"></output>
 <div class="actions"><button class="tool primary">保存设置</button><button type="button" class="tool">取消</button></div>
 </form></dialog>
@@ -731,6 +733,8 @@ if(connected){
    form.elements.port.value=current.port
    form.elements.theme.value=current.theme
    form.elements.rotation.checked=current.rotation
+   const logs=await (await apiFetch('/api/daemon-logs')).json()
+   form.querySelector('pre').textContent=logs.map(item=>[new Date(item.time).toLocaleString(),item.event,'PID '+item.pid,item.port,item.error].filter(Boolean).join(' · ')).join('\n')
    modal.showModal()
  }
  form.querySelector('[type=button]').onclick=()=>modal.close()

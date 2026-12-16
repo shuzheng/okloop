@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict'
 const fs = require('node:fs')
-const {control}=require('../lib/runtime')
+const { control, recentLogs } = require('../lib/runtime')
 process.umask(0o077)
 const model = require('../docs/model.js')
 const args = process.argv.slice(2)
@@ -19,7 +19,7 @@ function parse(body) {
     throw Error('JSON 无效')
   }
 }
-const {open, resolveHome} = require('../lib/store')
+const { open, resolveHome } = require('../lib/store')
 async function main() {
   const help = option('help', true),
     dry = option('dry-run', true),
@@ -31,7 +31,7 @@ async function main() {
     filter = option('where')
   const limit = option('limit'),
     offset = option('offset')
-  const foreground=option('foreground',true)
+  const foreground = option('foreground', true)
   const home = resolveHome(option('home'))
   const [key, action, id, ...extra] = args
   if (help || !key || ['help', 'schema'].includes(key))
@@ -40,8 +40,10 @@ async function main() {
       commands: [
         'init',
         'start [--port 3210] [--foreground]',
-        'stop','restart',
+        'stop',
+        'restart',
         'status',
+        'daemon-logs',
         'snapshot',
         'settings get | settings update --json JSON',
         'live [--port 3210]',
@@ -54,42 +56,58 @@ async function main() {
         'RESOURCE ACTION ID',
         'batch --stdin',
       ],
-      options: ['--home DIR', '--stdin instead of --json', '--dry-run', '--if-revision N', '--yes for delete'],
+      options: [
+        '--home DIR',
+        '--stdin instead of --json',
+        '--dry-run',
+        '--if-revision N',
+        '--yes for delete',
+      ],
       ...model.schema,
     })
   if (
     extra.length ||
-    (['status', 'init', 'start','stop','restart','live', 'snapshot', 'batch'].includes(key) && action) ||
+    (['status', 'init', 'start', 'stop', 'restart', 'live', 'snapshot', 'batch'].includes(key) &&
+      action) ||
     (['create', 'list'].includes(action) && id)
   )
     throw Error('多余参数')
-  if(port!==undefined&&(!/^\d+$/.test(port)||+port>65535))throw Error('无效端口')
-  if(port!==undefined&&!['start','restart','live'].includes(key))throw Error('该命令不支持 --port')
-  if(foreground&&key!=='start')throw Error('仅 start 支持 --foreground')
-  if (['start','stop','restart','status','live'].includes(key)){
-    if(dry||stdin||yes||json||filter||revision||offset||limit)throw Error('参数冲突')
-    fs.mkdirSync(home,{recursive:true,mode:0o700})
-    const info=await control(home,key,port===undefined?undefined:Number(port),foreground)
-    if(key==='live')return output({ok:true,simulation:true,data:info})
-    if(key==='status'){
-      const db=open(home)
-      const state=db.state()
+  if (port !== undefined && (!/^\d+$/.test(port) || +port > 65535)) throw Error('无效端口')
+  if (port !== undefined && !['start', 'restart', 'live'].includes(key))
+    throw Error('该命令不支持 --port')
+  if (foreground && key !== 'start') throw Error('仅 start 支持 --foreground')
+  if (['start', 'stop', 'restart', 'status', 'live'].includes(key)) {
+    if (dry || stdin || yes || json || filter || revision || offset || limit) throw Error('参数冲突')
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+    const info = await control(home, key, port === undefined ? undefined : Number(port), foreground)
+    if (key === 'live') return output({ ok: true, simulation: true, data: info })
+    if (key === 'status') {
+      const db = open(home)
+      const state = db.state()
       db.close()
-      return output({ok:true,home,...info,revision:state.revision,data:model.metrics(state),simulation:true})
+      return output({
+        ok: true,
+        home,
+        ...info,
+        revision: state.revision,
+        data: model.metrics(state),
+        simulation: true,
+      })
     }
-    return output({ok:true,home,...info})
+    return output({ ok: true, home, ...info })
   }
   if ((limit !== undefined || offset !== undefined) && action !== 'list') throw Error('仅 list 支持分页')
+  if (key === 'daemon-logs') return output({ ok: true, data: recentLogs(home) })
   const store = open(home)
   const state = store.state()
   const reply = (data) => output({ ok: true, simulation: true, revision: state.revision, data })
   if (key === 'settings') {
     if (!action || action === 'get') return reply(store.settings())
     if (action !== 'update') throw Error('使用 settings get 或 settings update')
-    return reply(store.configure(parse(stdin ? fs.readFileSync(0,'utf8') : json),dry))
+    return reply(store.configure(parse(stdin ? fs.readFileSync(0, 'utf8') : json), dry))
   }
   if (key === 'snapshot') return reply({ ...state, metrics: model.metrics(state) })
-  if (key==='init') return reply(model.metrics(state))
+  if (key === 'init') return reply(model.metrics(state))
   if (key !== 'batch' && !Object.hasOwn(model.schema.actions, key))
     throw Error('未知命令，使用 okloop schema')
   if (action === 'list' || action === 'get') {
