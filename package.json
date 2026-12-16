@@ -9,6 +9,7 @@
     "bin",
     "lib",
     "docs/workbench.html",
+    "docs/login.html",
     "docs/model.js",
     "docs/management.js",
     "docs/CLI.md"

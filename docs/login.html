@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OkLoop · 本机登录</title>
+<style>
+body{background:#0e0f17;color:#edeef6;display:grid;place-content:center;min-height:90vh;font:15px/1.7 system-ui}
+main{padding:24px;max-width:440px}h1{color:#ff916b}code{color:#71e4c7}
+</style>
+<main><h1>OkLoop</h1><p>请在本机执行 <code>okloop start</code>，打开返回的 <code>loginUrl</code> 登录工作台。</p><p id="error" role="alert"></p></main>
+<script>
+window.addEventListener('hashchange',()=>{if(location.hash)location.reload()})
+;(async()=>{
+ const token=location.hash.slice(1)||sessionStorage.getItem('okloop.session')
+ if(location.hash)history.replaceState(null,'','/')
+ if(!token)return
+ if(!/^[0-9a-f]{64}$/.test(token))throw Error('登录链接无效')
+ const response=await fetch('/workbench',{headers:{Authorization:'Bearer '+token},redirect:'error'})
+ if(!response.ok){
+   sessionStorage.removeItem('okloop.session')
+   throw Error('登录已失效，请重新获取链接。')
+ }
+ sessionStorage.setItem('okloop.session',token)
+ const html=await response.text()
+ document.open()
+ document.write(html)
+ document.close()
+})().catch(e=>document.getElementById('error').textContent=e.message)
+</script>
+</html>

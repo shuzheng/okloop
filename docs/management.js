@@ -1,4 +1,11 @@
 'use strict'
+function apiFetch(route,options={}){
+  const headers={...options.headers,Authorization:'Bearer '+sessionStorage.getItem('okloop.session')}
+  return fetch(route,{...options,headers,redirect:'error'}).then(response=>{
+    if(response.status===401){sessionStorage.removeItem('okloop.session');location.reload()}
+    return response
+  })
+}
 const OkAdmin = (() => {
   const local = location.protocol === 'file:'
   const key = 'okloop.preview.1'
@@ -80,7 +87,7 @@ const OkAdmin = (() => {
     writing = false
   async function load() {
     if (!local) {
-      const res = await fetch('/api/state', { cache: 'no-store' })
+      const res = await apiFetch('/api/state', { cache: 'no-store' })
       if (!res.ok) throw Error('请使用 okloop start 启动工作台')
       return res.json()
     }
@@ -97,7 +104,7 @@ const OkAdmin = (() => {
         db = OkModel.apply(state, requests).db
         localStorage.setItem(key, JSON.stringify(db))
       } else {
-        const res = await fetch('/api/state', {
+        const res = await apiFetch('/api/state', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ revision: db.revision, requests }),
@@ -400,7 +407,7 @@ const OkAdmin = (() => {
           if (writing || document.hidden || document.querySelector('dialog[open]')) return
           const version = db.revision
           try {
-            const result = await fetch('/api/revision', { cache: 'no-store' })
+            const result = await apiFetch('/api/revision', { cache: 'no-store' })
             if (
               result.ok &&
               (await result.json()).revision !== version &&

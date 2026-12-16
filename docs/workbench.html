@@ -597,6 +597,15 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
  nav .navItem{font-size:10px!important}
  .phase .load svg{width:12px;height:12px}
 }
+#settingsButton{display:grid;place-items:center;width:30px;height:32px;color:var(--sub)}
+#settingsButton:hover{color:var(--hot)}
+#settings{width:min(360px,85vw);border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:14px;padding:22px}
+#settings::backdrop{background:#07081699;backdrop-filter:blur(4px)}
+#settings label{display:flex;justify-content:space-between;align-items:center;margin:20px 0;gap:10px}
+#settings select,#settings input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:118px;color:inherit}
+#settings p{font-size:12px;line-height:1.7;color:var(--sub)}
+#settings output{color:var(--hot)}
+@media(max-width:440px){.user{gap:4px}.user time{display:none}}
 </style>
 </head>
 <body>
@@ -607,7 +616,7 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 <path stroke="url(#brand)" d="M21 12C13 2 3 9 3 19C3 29 14 33 22 21L28 12C35 2 45 7 45 17C45 27 35 34 26 24"/>
 </svg>OkLoop</div>
 <nav aria-label="工作台导航"></nav>
-<div class="user flex push"><time id="clock"></time><button id="theme" aria-label="切换到浅色主题"></button><button id="inbox" data-open="out2" aria-label="待我确认" title="待我确认"><i data-i="checkBox"></i><b></b></button></div>
+<div class="user flex push"><time id="clock"></time><button id="theme" aria-label="切换到浅色主题"></button><button id="settingsButton" hidden aria-label="系统设置" title="系统设置"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button><button id="inbox" data-open="out2" aria-label="待我确认" title="待我确认"><i data-i="checkBox"></i><b></b></button></div>
 </div></header>
 <main class="wrap">
 <div class="toolbar flex">
@@ -653,6 +662,15 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 </main>
 <dialog id="drawer" aria-label="节点详情"><div class="drawerTop flex"><button id="back" aria-label="返回"><i data-i="left"></i></button><span class="mono">OKLOOP / 模拟数据</span><button id="close" aria-label="关闭"><i data-i="x"></i></button></div><div id="details"></div></dialog>
 <div id="toast" role="status" hidden></div>
+<dialog id="settings" aria-label="系统设置">
+<form><h2>系统设置</h2>
+<label>本机端口<input type="number" min="0" max="65535" required name="port"></label>
+<label>默认主题<select name="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+<label>数据源自动轮播<input type="checkbox" name="rotation"></label>
+<p>端口设为 0 时自动分配。修改端口后运行 okloop restart 生效，主题与轮播设置保存后刷新生效。</p>
+<output role="alert"></output>
+<div class="actions"><button class="tool primary">保存设置</button><button type="button" class="tool">取消</button></div>
+</form></dialog>
 <dialog id="admin" aria-label="工作台管理"><div class="drawerTop flex"><h2></h2><button aria-label="关闭管理">✕</button></div><output role="alert"></output><section></section></dialog>
 <script src="model.js"></script>
 <script src="management.js"></script>
@@ -696,6 +714,34 @@ all('[data-i]').forEach(el=>el.outerHTML=icon(el.dataset.i));
 const hot='#ff976e',iris='#b499ff',mint='#59dfbd',blue='#79baff',amber='#ffc273',red='#ff8084';
 async function boot(){
 const state=await OkAdmin.init(),esc=OkAdmin.esc
+const connected=location.protocol!=='file:'
+const preferences=connected?await (await apiFetch('/api/settings')).json():null
+async function saveSettings(data){
+ const response=await apiFetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const result=await response.json()
+ if(!response.ok)throw Error(result.error)
+ Object.assign(preferences,result)
+}
+if(connected){
+ document.documentElement.dataset.theme=preferences.theme
+ const modal=$('#settings'),form=modal.querySelector('form')
+ $('#settingsButton').hidden=false
+ $('#settingsButton').onclick=async()=>{
+   const current=await (await apiFetch('/api/settings')).json()
+   form.elements.port.value=current.port
+   form.elements.theme.value=current.theme
+   form.elements.rotation.checked=current.rotation
+   modal.showModal()
+ }
+ form.querySelector('[type=button]').onclick=()=>modal.close()
+ form.onsubmit=async e=>{
+   e.preventDefault()
+   try{
+     await saveSettings({port:Number(form.elements.port.value),theme:form.elements.theme.value,rotation:form.elements.rotation.checked})
+     location.reload()
+   }catch(err){form.querySelector('output').textContent=err.message}
+ }
+}
 const catalog=state.sources.map(s=>[esc(s.name),s.icon,s.color||blue,s.count,s.minutes,s.id,esc(s.path),s])
 const states=[
  ['待执行','clock',blue,'pending · approved'],['执行中','run',iris,'running'],['待我确认','hand',amber,'waiting_hitl'],['已完成','done',mint,'succeeded'],['执行失败','error',red,'failed']
@@ -722,7 +768,7 @@ $('#theme').onclick=()=>{
  lightMode=!lightMode;
  const theme=lightMode?'light':'dark';
  document.documentElement.dataset.theme=theme;
- try{localStorage.setItem('okloop.workbench.theme',theme)}catch{}
+ if(connected)saveSettings({theme}).catch(OkAdmin.error);else try{localStorage.setItem('okloop.workbench.theme',theme)}catch{}
  themeButton();controllers.forEach(c=>c.render())
 };
 let toastID;
@@ -779,7 +825,7 @@ function createLoop(config,index){
  const order=[...new Set([...indices(saved?.order),...sources.keys()])];
  const pins=new Set(indices(saved?.pins).slice(0,3));
  const group=pinned=>order.filter(i=>pins.has(i)===pinned);
- let page=0,rotation=true,rotateAt=10,slots=[],pageCount=1,hiddenSources=[],capacity=6,layoutKey='';
+ let page=0,rotation=preferences?.rotation??true,rotateAt=10,slots=[],pageCount=1,hiddenSources=[],capacity=6,layoutKey='';
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const hasIssue=i=>sources[i][5]===issueSource;
  function layout(){
@@ -1572,7 +1618,7 @@ $('#run').onclick=()=>{
 };
 pause(matchMedia('(prefers-reduced-motion: reduce)').matches);
 if(location.protocol!=='file:'){
- const publishLive=()=>fetch('/api/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:state.revision,loops:controllers.map(c=>c.snapshot())})}).catch(()=>{})
+ const publishLive=()=>apiFetch('/api/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:state.revision,loops:controllers.map(c=>c.snapshot())})}).catch(()=>{})
  publishLive()
  setInterval(()=>{if(!document.hidden)publishLive()},2500)
 }

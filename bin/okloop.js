@@ -64,8 +64,10 @@ async function main() {
   )
     throw Error('多余参数')
   if(port!==undefined&&(!/^\d+$/.test(port)||+port>65535))throw Error('无效端口')
+  if(port!==undefined&&!['start','restart','live'].includes(key))throw Error('该命令不支持 --port')
+  if(foreground&&key!=='start')throw Error('仅 start 支持 --foreground')
   if (['start','stop','restart','status','live'].includes(key)){
-    if(foreground&&key!=='start')throw Error('仅 start 支持 --foreground')
+    if(dry||stdin||yes||json||filter||revision||offset||limit)throw Error('参数冲突')
     fs.mkdirSync(home,{recursive:true,mode:0o700})
     const info=await control(home,key,port===undefined?undefined:Number(port),foreground)
     if(key==='live')return output({ok:true,simulation:true,data:info})
@@ -87,7 +89,7 @@ async function main() {
     return reply(store.configure(parse(stdin ? fs.readFileSync(0,'utf8') : json),dry))
   }
   if (key === 'snapshot') return reply({ ...state, metrics: model.metrics(state) })
-  if (['status', 'init'].includes(key)) return reply(model.metrics(state))
+  if (key==='init') return reply(model.metrics(state))
   if (key !== 'batch' && !Object.hasOwn(model.schema.actions, key))
     throw Error('未知命令，使用 okloop schema')
   if (action === 'list' || action === 'get') {

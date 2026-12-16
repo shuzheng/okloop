@@ -38,3 +38,20 @@ test('concurrent starts, port conflict, restart, crash recovery and stop', async
  assert.match(log,/stopped/)
  assert.ok(!log.includes(a.loginUrl.split('#')[1]))
 })
+test('login, origin checks, persistent settings and authentication rotation',async t=>{
+ const {cli}=fixture(t)
+ const a=await cli('start','--port','0')
+ const headers={Authorization:'Bearer '+new URL(a.loginUrl).hash.slice(1)}
+ for(const route of ['/workbench','/api/state','/api/live','/api/settings','/api/revision']){
+   assert.equal((await fetch(a.url+route)).status,401)
+ }
+ assert.equal((await fetch(a.url+'/workbench',{headers})).status,200)
+ assert.equal((await fetch(a.url+'/api/stop',{method:'POST',headers})).status,401)
+ const opts={method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{"theme":"light","port":0}'}
+ assert.equal((await fetch(a.url+'/api/settings',opts)).status,403)
+ opts.headers.Origin=a.url
+ assert.equal((await fetch(a.url+'/api/settings',opts)).status,200)
+ const b=await cli('restart')
+ assert.equal((await fetch(b.url+'/api/state',{headers})).status,401)
+ assert.equal((await cli('settings','get')).data.theme,'light')
+})
