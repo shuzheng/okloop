@@ -126,3 +126,40 @@ test('scheduled agent uses saved profile and records linked execution', async (t
   assert.equal(r.output, 'scheduled')
   assert.equal(agents.command({ action: 'result', id: r.agentRunId }).output, r.output)
 })
+test('failed claim preserves the deadline and interrupted work is never replayed', async (t) => {
+  const home = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'okclaim-'))
+  const db = open(home)
+  const { sql } = db
+  const agents = runner(sql)
+  let now = 1000
+  const service = scheduler(sql, agents, () => now)
+  t.after(async () => {
+    await service.close()
+    await agents.close()
+    db.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const { id } = service.command({
+    action: 'create',
+    data: { name: 'demo', command: 'true', enabled: true, intervalMs: 1000 },
+  })
+  sql.exec(
+    "CREATE TRIGGER reject_attempt BEFORE INSERT ON job_runs BEGIN SELECT RAISE(ABORT,'fail'); END",
+  )
+  now = 2000
+  assert.throws(() => service.tick(), /fail/)
+  assert.equal(service.command({ action: 'get', id }).nextAt, 2000)
+  sql.exec('DROP TRIGGER reject_attempt')
+  sql
+    .prepare('INSERT INTO job_runs VALUES(?,?,?,NULL,?)')
+    .run(
+      'aborted',
+      id,
+      'running',
+      JSON.stringify({ id: 'aborted', jobId: id, status: 'running', startedAt: 1500, attempt: 1 }),
+    )
+  service.begin(assert.fail)
+  const record = service.command({ action: 'result', id: 'aborted' })
+  assert.equal(record.status, 'interrupted')
+  assert.equal(record.retryAt, null)
+})
