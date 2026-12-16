@@ -1,4 +1,5 @@
 {
   "receiver": "list create update delete rotate pull cursors errors events event",
-  "personal": "list create update delete info preview test"
+  "personal": "list create update delete info preview test",
+  "flow": "list create update delete analyze history cursors"
 }

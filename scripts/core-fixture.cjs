@@ -15,3 +15,42 @@ module.exports = function (t) {
   })
   return { home, agents, core, call, create, sql: db.sql }
 }
+module.exports.flow = async function (t, program) {
+  const f = module.exports(t)
+  const { home, agents, create, core } = f
+  const skill = await create('personal', { name: 'demo', root: home + '/skill', init: true })
+  const source = await create('receiver', { name: 'demo', mode: 'push', enabled: true })
+  const agent = agents.command({
+    action: 'create',
+    data: {
+      name: 'mock',
+      command: process.execPath,
+      args: [
+        '-e',
+        "const p=JSON.parse(require('fs').readFileSync(0,'utf8'));const reply=x=>console.log(JSON.stringify(x));" +
+          program,
+      ],
+      cwd: home,
+    },
+  })
+  const config = {
+    name: 'demo',
+    sourceIds: [source.id],
+    skillId: skill.id,
+    analyzeAgent: agent.id,
+    executeAgent: agent.id,
+    evolveAgent: agent.id,
+    batch: 1,
+    requireApproval: false,
+  }
+  const loop = await create('flow', config)
+  return {
+    ...f,
+    skill,
+    agent,
+    source,
+    config,
+    loop,
+    push: (text, id) => core.push(source.id, JSON.stringify({ text, id }), 'Bearer ' + source.token),
+  }
+}
