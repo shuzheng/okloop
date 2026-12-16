@@ -20,35 +20,7 @@ function parse(body) {
     throw Error('JSON 无效')
   }
 }
-function open() {
-  const { DatabaseSync } = require('node:sqlite')
-  const home = process.env.OKLOOP_HOME || path.join(os.homedir(), '.okloop')
-  fs.mkdirSync(home, { recursive: true, mode: 0o700 })
-  const sql = new DatabaseSync(path.join(home, 'data.db'))
-  sql.exec(
-    'PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workbench_preview(id INTEGER PRIMARY KEY, body TEXT NOT NULL)',
-  )
-  const read = sql.prepare('SELECT body FROM workbench_preview WHERE id=1')
-  if (!read.get())
-    sql.prepare('INSERT OR IGNORE INTO workbench_preview VALUES(1,?)').run(JSON.stringify(model.seed()))
-  const state = () => JSON.parse(read.get().body)
-  function write(requests, revision, dry) {
-    sql.exec('BEGIN IMMEDIATE')
-    try {
-      const current = state()
-      if (revision !== undefined && Number(revision) !== current.revision)
-        throw Error('版本冲突，请刷新后重试')
-      const { db, results } = model.apply(current, requests)
-      if (!dry) sql.prepare('UPDATE workbench_preview SET body=? WHERE id=1').run(JSON.stringify(db))
-      sql.exec('COMMIT')
-      return { revision: dry ? current.revision : db.revision, results }
-    } catch (e) {
-      sql.exec('ROLLBACK')
-      throw e
-    }
-  }
-  return { state, write }
-}
+const {open, resolveHome} = require('../lib/store')
 function serve(store, port) {
   let latest = null
   const assets = { '/': 'workbench.html', '/model.js': 'model.js', '/management.js': 'management.js' }
@@ -119,6 +91,7 @@ async function main() {
     filter = option('where')
   const limit = option('limit'),
     offset = option('offset')
+  const home = resolveHome(option('home'))
   const [key, action, id, ...extra] = args
   if (help || !key || ['help', 'schema'].includes(key))
     return output({
@@ -128,6 +101,7 @@ async function main() {
         'start [--port 3210]',
         'status',
         'snapshot',
+        'settings get | settings update --json JSON',
         'live [--port 3210]',
         'schema',
         'RESOURCE list [--where JSON] [--limit N] [--offset N]',
@@ -138,7 +112,7 @@ async function main() {
         'RESOURCE ACTION ID',
         'batch --stdin',
       ],
-      options: ['--stdin instead of --json', '--dry-run', '--if-revision N', '--yes for delete'],
+      options: ['--home DIR', '--stdin instead of --json', '--dry-run', '--if-revision N', '--yes for delete'],
       ...model.schema,
     })
   if (
@@ -158,10 +132,15 @@ async function main() {
     return output({ ok: true, simulation: true, data })
   }
   if ((limit !== undefined || offset !== undefined) && action !== 'list') throw Error('仅 list 支持分页')
-  const store = open()
-  if (key === 'start') return serve(store, port ?? 3210)
+  const store = open(home)
+  if (key === 'start') return serve(store, port ?? store.settings().port)
   const state = store.state()
   const reply = (data) => output({ ok: true, simulation: true, revision: state.revision, data })
+  if (key === 'settings') {
+    if (!action || action === 'get') return reply(store.settings())
+    if (action !== 'update') throw Error('使用 settings get 或 settings update')
+    return reply(store.configure(parse(stdin ? fs.readFileSync(0,'utf8') : json),dry))
+  }
   if (key === 'snapshot') return reply({ ...state, metrics: model.metrics(state) })
   if (['status', 'init'].includes(key)) return reply(model.metrics(state))
   if (key !== 'batch' && !Object.hasOwn(model.schema.actions, key))
