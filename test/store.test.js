@@ -28,7 +28,7 @@ test('old preview survives migrations and repeated initialization', (t) => {
   assert.deepEqual(store.settings(), { port: 0, theme: 'light', rotation: true })
   store.close()
   db = new DatabaseSync(file)
-  assert.equal(db.prepare('select count(*) n from schema_migrations').get().n, 3)
+  assert.equal(db.prepare('select count(*) n from schema_migrations').get().n, 4)
   assert.equal(db.prepare('pragma journal_mode').get().journal_mode, 'wal')
   db.exec('INSERT INTO schema_migrations VALUES(99,0)')
   db.close()
