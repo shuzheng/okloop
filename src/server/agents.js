@@ -1,7 +1,7 @@
 'use strict'
 const fs = require('node:fs')
 const path = require('node:path')
-const { ulid } = require('../docs/model')
+const { ulid } = require('../shared/model')
 
 function detect(search = process.env.PATH || '') {
   const found = []

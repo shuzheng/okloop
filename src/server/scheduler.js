@@ -1,5 +1,5 @@
 'use strict'
-const { ulid } = require('../docs/model')
+const { ulid } = require('../shared/model')
 const { nextAt, validate } = require('./schedule')
 
 function scheduler(sql, agents, now = Date.now) {

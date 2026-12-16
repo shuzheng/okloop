@@ -4,8 +4,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
-const { open } = require('../lib/store')
-const { seed } = require('../docs/model')
+const { open } = require('../src/server/store')
+const { seed } = require('../src/shared/model')
 
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(tmpdir(), 'okloop-db-'))

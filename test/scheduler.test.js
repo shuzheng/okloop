@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { nextAt, validate } = require('../lib/schedule')
+const { nextAt, validate } = require('../src/server/schedule')
 test('fixed intervals retain phase, cron supports ranges, lists, steps and calendar boundaries', () => {
   const time = (s) => new Date(s).getTime()
   assert.equal(nextAt({ intervalMs: 1000 }, 4732, 200), 5200)
@@ -22,9 +22,9 @@ test('fixed intervals retain phase, cron supports ranges, lists, steps and calen
     assert.throws(() => validate({ ...data, ...bad }))
 })
 const fs = require('node:fs')
-const { scheduler } = require('../lib/scheduler')
-const { runner } = require('../lib/runner')
-const { open } = require('../lib/store')
+const { scheduler } = require('../src/server/scheduler')
+const { runner } = require('../src/server/runner')
+const { open } = require('../src/server/store')
 const sleep = require('node:timers/promises').setTimeout
 
 function fixture(t) {

@@ -4,7 +4,7 @@ const path = require('node:path')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { spawnSync } = require('node:child_process')
-const model = require('../docs/model')
+const model = require('../src/shared/model')
 
 test('CLI uses SQLite across processes, rolls back failed batches and guards revisions', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'okloop-test-'))

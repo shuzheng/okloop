@@ -5,15 +5,16 @@ const http = require('node:http')
 const parse = JSON.parse
 function serve(store, { agents, core, jobs, logs, token, sign, shutdown }) {
   let latest = null
-  const assets = {
-    '/': 'login.html',
-    '/workbench': 'workbench.html',
-    '/model.js': 'model.js',
-    '/console.js': 'console.js',
-    '/jobs.js': 'jobs.js',
-    '/agents.js': 'agents.js',
-    '/management.js': 'management.js',
-  }
+  // Explicit public paths keep server code and local state out of the web root.
+  const assets = new Map([
+    ['/', 'web/login.html'],
+    ['/workbench', 'web/workbench.html'],
+    ['/shared/model.js', 'shared/model.js'],
+    ...['workbench.css', 'workbench.js', 'management.js', 'agents.js', 'jobs.js', 'console.js'].map(
+      (name) => ['/' + name, 'web/' + name],
+    ),
+  ])
+  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' }
   const server = http.createServer(async (req, res) => {
     const send = (code, data) => {
       res.writeHead(code, { 'Content-Type': 'application/json' })
@@ -44,22 +45,16 @@ function serve(store, { agents, core, jobs, logs, token, sign, shutdown }) {
         }
         return send(200, core.push(push[1], text, auth))
       }
+      const asset = assets.get(req.url)
       if (
-        !['/', '/model.js', '/management.js', '/agents.js', '/jobs.js', '/console.js'].includes(
-          req.url,
-        ) &&
+        (!asset || req.url === '/workbench') &&
         auth !== 'Bearer ' + sign('browser') &&
         auth !== 'Bearer ' + token
       )
         return send(401, { error: '请使用 okloop start 返回的 loginUrl 登录' })
-      if (req.method === 'GET' && Object.hasOwn(assets, req.url)) {
-        res.setHeader(
-          'Content-Type',
-          assets[req.url].endsWith('.html')
-            ? 'text/html; charset=utf-8'
-            : 'text/javascript; charset=utf-8',
-        )
-        return res.end(fs.readFileSync(path.join(__dirname, '../docs', assets[req.url])))
+      if (req.method === 'GET' && asset) {
+        res.setHeader('Content-Type', types[path.extname(asset)] + '; charset=utf-8')
+        return res.end(fs.readFileSync(path.join(__dirname, '..', asset)))
       }
       if (req.method === 'GET' && req.url === '/api/revision')
         return send(200, { revision: store.state().revision })

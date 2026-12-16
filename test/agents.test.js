@@ -1,8 +1,8 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const { open } = require('../lib/store')
-const { registry, detect } = require('../lib/agents')
+const { open } = require('../src/server/store')
+const { registry, detect } = require('../src/server/agents')
 function setup(t) {
   const home = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'ok-agent-'))
   const db = open(home)
@@ -27,7 +27,7 @@ test('discover executables without launching and validate persisted agents', (t)
   cmd({ action: 'delete', id })
   assert.throws(() => cmd({ action: 'get', id }))
 })
-const { runner, invocation, decode } = require('../lib/runner')
+const { runner, invocation, decode } = require('../src/server/runner')
 const sleep = require('node:timers/promises').setTimeout
 async function wait(cmd, id) {
   for (let i = 0; i < 300; i++) {

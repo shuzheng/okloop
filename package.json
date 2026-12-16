@@ -1,21 +1,45 @@
 {
   "name": "@shuzheng/okloop",
-  "version": "0.10.1",
+  "version": "0.10.2",
+  "description": "Local-first automation for AI coding agents. Collect events, review tasks and evolve personal skills from a browser or CLI.",
+  "keywords": [
+    "ai-agents",
+    "automation",
+    "cli",
+    "human-in-the-loop",
+    "local-first",
+    "sqlite",
+    "codex",
+    "claude-code"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shuzheng/okloop.git"
+  },
+  "homepage": "https://github.com/shuzheng/okloop#readme",
+  "bugs": {
+    "url": "https://github.com/shuzheng/okloop/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "commonjs",
   "bin": {
     "okloop": "bin/okloop.js"
   },
   "files": [
-    "bin",
-    "lib",
-    "docs/workbench.html",
-    "docs/login.html",
-    "docs/model.js",
-    "docs/management.js",
-    "docs/agents.js",
-    "docs/jobs.js",
-    "docs/console.js",
-    "docs/CLI.md"
+    "bin/okloop.js",
+    "src",
+    "README_en.md",
+    "docs/CLI.md",
+    "docs/DESIGN.md",
+    "docs/CHANGELOG.md",
+    "docs/ROADMAP.md",
+    "docs/schema.sql",
+    "docs/milestones",
+    "docs/DESIGN-legacy.md"
   ],
   "engines": {
     "node": ">=22.13.0"
@@ -25,6 +49,5 @@
     "test": "node --test",
     "dev": "node bin/okloop.js start --foreground",
     "test:pack": "node scripts/accept-pack.cjs"
-  },
-  "license": "MIT"
+  }
 }

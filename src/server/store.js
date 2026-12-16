@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
-const model = require('../docs/model')
+const model = require('../shared/model')
 
 function resolveHome(value) {
   return path.resolve(value || process.env.OKLOOP_HOME || path.join(os.homedir(), '.okloop'))

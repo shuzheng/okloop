@@ -1,4 +1,4 @@
-# OkLoop v0.10.1 命令行
+# OkLoop v0.10.2 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -23,7 +23,7 @@ node bin/okloop.js start
 
 配置路径优先级依次为 `--home DIR`、`OKLOOP_HOME` 和 `~/.okloop`。工作台和 CLI 使用同一目录。每个实例使用独立端口。daemon.log 记录生命周期事件，daemon.json 含私密运行凭证，请勿分享。服务仅绑定 127.0.0.1，建议使用当前用户独享的本地目录。
 
-首次运行在 data.db 中建立 SQLite 业务结构、迁移记录和系统设置。预览模型保存在 workbench_preview 表，旧版预览数据保留。网页在未打开抽屉时约每 2.5 秒检查工作台数据版本。直接打开 docs/workbench.html 使用浏览器独立存储，需保留同目录的 model.js、management.js、agents.js、jobs.js 和 console.js。
+首次运行在 data.db 中建立 SQLite 业务结构、迁移记录和系统设置。预览模型保存在 workbench_preview 表，旧版预览数据保留。网页在未打开抽屉时约每 2.5 秒检查工作台数据版本。直接打开 `src/web/workbench.html` 使用浏览器独立存储，需保留 `src/web/` 中的脚本、样式和 `src/shared/model.js`。
 
 ## 给 AI 的预览资源调用约定
 

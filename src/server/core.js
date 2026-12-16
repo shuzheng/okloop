@@ -1,5 +1,5 @@
 'use strict'
-const { ulid } = require('../docs/model')
+const { ulid } = require('../shared/model')
 function core(sql, agents) {
   const query = (statement, ...args) => sql.prepare(statement).all(...args)
   const one = (statement, ...args) => sql.prepare(statement).get(...args)

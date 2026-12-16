@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<script>
+try {
+ if(localStorage.getItem('okloop.workbench.theme')==='light')document.documentElement.dataset.theme='light'
+} catch {} // Local preview also works with storage disabled.
+</script>
+<title>OkLoop · 个人工作台</title>
+<link rel="stylesheet" href="workbench.css">
+</head>
+<body>
+<header><div class="wrap flex">
+<div class="brand flex">
+<svg viewBox="0 0 48 36" style="stroke-width:5.4" aria-hidden="true">
+<defs><linearGradient id="brand" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ff6c4c"/><stop offset="1" stop-color="#ffc08d"/></linearGradient></defs>
+<path stroke="url(#brand)" d="M21 12C13 2 3 9 3 19C3 29 14 33 22 21L28 12C35 2 45 7 45 17C45 27 35 34 26 24"/>
+</svg>OkLoop</div>
+<nav aria-label="工作台导航"></nav>
+<div class="user flex push"><time id="clock"></time><button id="theme" aria-label="切换到浅色主题"></button><button id="settingsButton" hidden aria-label="系统设置" title="系统设置"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button><button id="inbox" data-open="out2" aria-label="待我确认" title="待我确认"><i data-i="checkBox"></i><b></b></button></div>
+</div></header>
+<main class="wrap">
+<div class="toolbar flex">
+<h1>运行总览</h1>
+<span class="status">模拟运行中</span>
+<div class="viewPicker push">
+<button id="view" aria-expanded="false" aria-controls="loopMenu"><span></span><i data-i="down"></i></button>
+<div id="loopMenu" role="group" aria-label="选择展示的 Loop" hidden>
+<div class="flex">展示 Loop<button id="selectAll" class="push">全选</button></div>
+<div id="loopOptions"></div><small>可多选，至少保留一个</small>
+</div></div>
+<button class="tool" id="pause"></button>
+<button class="tool primary" id="run"><i data-i="bolt"></i><span>运行一轮</span></button>
+</div>
+<div id="workspace"></div>
+<template id="rowTemplate">
+<section data-ref="stage" aria-label="工作分身数据流">
+<div class="diagram">
+<canvas data-ref="flow" aria-hidden="true"></canvas>
+<div class="bank" data-ref="inputs"></div><div class="bank" data-ref="outputs"></div>
+<button class="anchor" data-ref="core" data-open="loop" aria-label="查看工作分身 Loop"></button>
+<button class="relay anchor" data-ref="store" data-open="db" style="--col:var(--hot)"><i data-i="db"></i><span>事件入库</span></button>
+<button class="relay anchor" data-ref="dispatch" data-open="dispatch" style="--col:var(--iris)"><i data-i="split"></i><span>任务分发</span></button>
+<button class="anchor" data-ref="loopInfo" data-open="loop">
+<strong>工作分身 Loop <i data-i="down"></i></strong>
+<span class="roundInfo"><span data-ref="roundNo"></span><span class="separator"></span><span data-ref="roundState"></span><span class="separator"></span><span data-ref="roundNext"></span></span>
+</button>
+<div data-ref="phases"></div>
+<button class="anchor skill" data-ref="skill" data-open="skill"><i data-i="book"></i><b>shuzheng</b><span class="divider">/</span>个人 Skill<i data-i="upRight"></i></button>
+</div>
+<div class="metrics"></div>
+</section>
+<aside class="tile">
+<div class="queue">
+<button class="queueHead flex" data-open="db"><strong>积压分布</strong><b class="push" data-ref="queued"></b><span>条</span><i data-i="upRight"></i></button>
+<div class="bars" data-ref="bars" role="group" aria-label="各数据源积压量"></div>
+</div>
+<div class="liveFeed">
+<div class="tilehead"><i data-i="activity"></i><h2>实时动态</h2><span class="orbDot"></span><button class="push" data-open="history" aria-label="查看全部动态" title="查看全部动态"><i data-i="upRight"></i></button></div>
+<div class="filters flex"></div><div data-ref="events"></div>
+</div>
+</aside></template>
+</main>
+<dialog id="drawer" aria-label="节点详情"><div class="drawerTop flex"><button id="back" aria-label="返回"><i data-i="left"></i></button><span class="mono">OKLOOP / 模拟数据</span><button id="close" aria-label="关闭"><i data-i="x"></i></button></div><div id="details"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<dialog id="settings" aria-label="系统设置">
+<form><h2>系统设置</h2>
+<label>本机端口<input type="number" min="0" max="65535" required name="port"></label>
+<label>默认主题<select name="theme"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+<label>数据源自动轮播<input type="checkbox" name="rotation"></label>
+<p>端口设为 0 时自动分配。修改端口后运行 okloop restart 生效，主题与轮播设置保存后刷新生效。</p>
+<details><summary>运行日志 · 最近 30 条</summary><pre></pre></details>
+<output role="alert"></output>
+<div class="actions"><button class="tool primary">保存设置</button><button type="button" class="tool">取消</button></div>
+</form></dialog>
+<dialog id="admin" aria-label="工作台管理"><div class="drawerTop flex"><h2></h2><button aria-label="关闭管理">✕</button></div><output role="alert"></output><section></section></dialog>
+<script src="../shared/model.js"></script>
+<script src="management.js"></script>
+<script src="console.js"></script>
+<script src="jobs.js"></script>
+<script src="agents.js"></script>
+<script src="workbench.js"></script>
+</body>
+</html>

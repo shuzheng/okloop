@@ -1,6 +1,6 @@
 'use strict'
 const { spawn } = require('node:child_process')
-const { ulid } = require('../docs/model')
+const { ulid } = require('../shared/model')
 const { registry } = require('./agents')
 
 function invocation(agent, nativeId) {

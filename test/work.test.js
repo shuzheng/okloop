@@ -50,7 +50,7 @@ test('automatic, approval, same-session follow-up, edit, rejection, retry, cance
   assert.equal((await detail(fail)).status, 'cancelled')
   assert.ok((await call('work.audit', ask)).length >= 2)
   sql.prepare("UPDATE tasks SET status='running' WHERE id=?").run(auto)
-  const recovery = require('../lib/core').core(sql, agents)
+  const recovery = require('../src/server/core').core(sql, agents)
   assert.equal((await detail(auto)).uncertain, 1)
   await assert.rejects(call('work.approve', auto), /核对/)
   assert.equal((await run()).skipped, true)

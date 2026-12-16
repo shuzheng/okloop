@@ -2,7 +2,7 @@ const test = require('node:test'),
   assert = require('node:assert/strict'),
   fs = require('node:fs')
 const { flow } = require('../scripts/core-fixture.cjs')
-const { decode } = require('../lib/runner')
+const { decode } = require('../src/server/runner')
 test('same events, prompt comparison without mutations, metrics reconcile with persisted runs', async (t) => {
   const { call, sql, push, loop, skill } = await flow(
     t,

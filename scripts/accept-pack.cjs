@@ -16,9 +16,23 @@ const run = (file, args) => execFileSync(file, args, { env, cwd: temp, encoding:
 const cli = (...args) => JSON.parse(run('okloop', args))
 let installed = false
 try {
-  const name = execFileSync('npm', ['pack', '--silent', '--pack-destination', temp], {
-    encoding: 'utf8',
-  }).trim()
+  const [{ filename: name, files }] = JSON.parse(
+    execFileSync('npm', ['pack', '--json', '--pack-destination', temp], { encoding: 'utf8' }),
+  )
+  const paths = new Set(files.map((file) => file.path))
+  for (const file of [
+    'README.md',
+    'README_en.md',
+    'LICENSE',
+    'bin/okloop.js',
+    'src/cli.js',
+    'src/shared/model.js',
+    'src/web/workbench.html',
+    'src/web/workbench.css',
+    'src/web/workbench.js',
+  ])
+    assert.ok(paths.has(file), 'Missing from package: ' + file)
+  for (const file of paths) assert.doesNotMatch(file, /^(lib|test|scripts)\/|^docs\/.*\.(js|html)$/)
   const pkg = path.join(temp, name)
   run('npm', [
     'install',
