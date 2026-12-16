@@ -380,6 +380,7 @@ const OkAdmin = (() => {
     const b = e.target.closest('button')
     if (!b) return
     const { admin, edit, op } = b.dataset
+    if (admin === 'schedules' && !local) return b.dispatchEvent(new Event('okloop-jobs', { bubbles: true }))
     if (admin) list(admin)
     if (edit !== undefined) form(edit)
     if (op) {

@@ -13,8 +13,8 @@ function mountAgents() {
   const { esc } = OkAdmin
   let version = 0
   dialog.addEventListener('close', () => version++)
-  async function api(action, id, data) {
-    const res = await apiFetch('/api/agents', {
+  async function api(action, id, data, resource = 'agents') {
+    const res = await apiFetch('/api/' + resource, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, id, data }),
@@ -34,7 +34,7 @@ function mountAgents() {
   function handle(fn) {
     return async (e) => {
       e.preventDefault()
-      const b = e.submitter || e.currentTarget
+      const b = e.submitter || e.target.closest('button') || e.currentTarget
       b.disabled = true
       error.textContent = ''
       const before = version
@@ -212,4 +212,5 @@ function mountAgents() {
     }
   }
   open.onclick = handle(list)
+  mountJobs({ body, esc, api, page, handle, button, tools, version: () => version })
 }
