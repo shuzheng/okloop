@@ -272,6 +272,99 @@ function mountConsole() {
       })
   }
   routes.skills = personal
+  const stageNames = { analyze: '分析' }
+  const options = (rows) => rows.map((r) => [r.id, r.name])
+  async function flows() {
+    const items = await call('flow.list')
+    page(
+      'Loop · 本机',
+      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。启用调度可能产生费用。</p>',
+    )
+    buttons({ '创建 Loop': () => editFlow({}) })
+    for (const f of items) {
+      const actions = {}
+      for (const [key, title] of Object.entries(stageNames))
+        if (f[key + 'Agent'])
+          actions[title] = async () => {
+            page(title + '中…', '<p>运行中，离开页面后可在阶段历史查看结果。</p>')
+            const r = await call('flow.' + key, f.id)
+            if (dialog.open && dialog.querySelector('h2').textContent === title + '中…')
+              inspect(title + '结果', r, flows)
+          }
+      card(
+        f.name,
+        (f.enabled ? '调度中' : '暂停') +
+          ' · ' +
+          f.sourceIds.length +
+          ' 个来源 · 每批 ' +
+          f.batch +
+          ' 条',
+        {
+          ...actions,
+          编辑: () => editFlow(f),
+          [f.enabled ? '暂停' : '启用']: async () => {
+            await call('flow.update', f.id, { enabled: !f.enabled })
+            await flows()
+          },
+          游标: async () => inspect('增量游标', await call('flow.cursors', f.id), flows),
+          历史: () => flowHistory(f),
+          删除: remove('flow', f, flows),
+        },
+      )
+    }
+  }
+  async function flowHistory(f) {
+    const rows = await call('flow.history', f.id)
+    page(f.name + ' · 阶段历史')
+    buttons({ 返回: flows })
+    for (const row of rows) {
+      const links = {}
+      for (const d of row.detail?.decisions || [])
+        for (const id of d.eventIds)
+          links['原文 ' + id.slice(-6)] = async () =>
+            inspect('事件依据', await call('receiver.event', id), () => flowHistory(f))
+      card(stageNames[row.stage] + ' · ' + row.status, date(row.started), links, show(row.detail))
+    }
+  }
+  async function editFlow(f) {
+    const [src, skills, agents] = await Promise.all([
+      call('receiver.list'),
+      call('personal.list'),
+      call('agents'),
+    ])
+    page(
+      '配置 Loop',
+      '<p>数据源可多选。首次范围只作用于新绑定的源。Agent 将收到所选事件和个人 Skill 上下文。</p>',
+    )
+    buttons({ 返回: flows })
+    const fields = [
+      ['name', '名称'],
+      ['sourceIds', '数据源', options(src), []],
+      ['skillId', '个人 Skill', options(skills)],
+      [
+        'first',
+        '首次范围',
+        [
+          ['all', '全部'],
+          ['now', '从现在开始'],
+        ],
+      ],
+      ['batch', '批量', 'number', 20],
+      ['requireApproval', '全部需审批', 'checkbox', true],
+    ]
+    for (const [key, label] of Object.entries(stageNames))
+      fields.push(
+        [key + 'Agent', label + ' Agent', [['', '请选择'], ...options(agents)]],
+        [key + 'Prompt', label + '提示词', 'area'],
+        [key + 'Ms', label + '周期 ms', 'number', 0],
+      )
+    fields.push(['enabled', '启用调度', 'checkbox'])
+    form(fields, f, async (data) => {
+      await save('flow', f, data)
+      await flows()
+    })
+  }
+  routes.loops = flows
   routes.sources = sources
   document.addEventListener(
     'click',

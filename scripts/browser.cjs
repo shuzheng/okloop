@@ -111,6 +111,16 @@ const cli = (...args) =>
     await admin.getByText(/demo-browser/).waitFor()
     await click('关闭管理')
 
+    await p.click('nav [data-admin=loops]')
+    await click('创建 Loop')
+    await admin.locator('[name=name]').fill('example loop')
+    await admin.locator('[name=sourceIds]').selectOption({ index: 0 })
+    await admin.locator('[name=analyzeAgent]').selectOption({ index: 1 })
+    await click('保存')
+    await admin.getByText('example loop', { exact: true }).waitFor()
+    await click('游标')
+    await admin.locator('pre:has-text("seq")').waitFor()
+    await click('关闭管理')
     for (const width of [320, 375, 390, 768, 781, 1024, 1440, 1920]) {
       await p.setViewportSize({ width, height: 900 })
       await p.waitForTimeout(70)
