@@ -197,3 +197,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_target
   ON audit_log(target_type, target_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created
   ON audit_log(created_at);
+
+-- v0.2 预览状态与正式业务表隔离。升级保留历史单行 JSON 和其中的 ULID。
+CREATE TABLE IF NOT EXISTS workbench_preview (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  body TEXT NOT NULL CHECK(json_valid(body))
+);
