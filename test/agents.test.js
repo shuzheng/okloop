@@ -27,3 +27,53 @@ test('discover executables without launching and validate persisted agents', (t)
   cmd({ action: 'delete', id })
   assert.throws(() => cmd({ action: 'get', id }))
 })
+const { runner, invocation, decode } = require('../lib/runner')
+const sleep = require('node:timers/promises').setTimeout
+async function wait(cmd, id) {
+  for (let i = 0; i < 300; i++) {
+    const r = cmd({ action: 'result', id })
+    if (r.status !== 'running') return r
+    await sleep(20)
+  }
+  assert.fail('run stuck')
+}
+test('real subprocess stdin, history, concurrency, timeout, cancel and missing executable', async (t) => {
+  const { sql, home } = setup(t)
+  const { command: cmd, close } = runner(sql)
+  const { id } = cmd({
+    action: 'create',
+    data: {
+      name: 'echo',
+      command: process.execPath,
+      args: ['-e', 'process.stdin.pipe(process.stdout)'],
+      cwd: home,
+    },
+  })
+  const run = (data) => cmd({ action: 'run', id, data })
+  const one = run({ prompt: 'test $HOME' })
+  assert.throws(() => run({ prompt: 'two' }), /并发/)
+  assert.equal((await wait(cmd, one.id)).output, 'test $HOME')
+  const two = await wait(cmd, run({ sessionId: one.sessionId, prompt: 'next' }).id)
+  assert.equal(two.mode, 'rebuild')
+  assert.match(two.output, /test \$HOME/)
+  cmd({ action: 'update', id, data: { args: ['-e', 'setInterval(()=>{},1000)'], timeoutMs: 100 } })
+  assert.equal((await wait(cmd, run({ prompt: 'timeout' }).id)).status, 'timeout')
+  const job = run({ prompt: 'cancel' })
+  cmd({ action: 'cancel', id: job.id })
+  assert.equal((await wait(cmd, job.id)).status, 'cancelled')
+  cmd({ action: 'update', id, data: { command: home + '/missing' } })
+  assert.match((await wait(cmd, run({ prompt: 'missing' }).id)).error, /ENOENT/)
+  await close()
+})
+test('native CLI protocol and resume arguments', () => {
+  assert.deepEqual(
+    decode(
+      'codex',
+      '{"type":"thread.started","thread_id":"123"}\n{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}',
+    ),
+    { nativeId: '123', output: 'ok' },
+  )
+  assert.equal(decode('claude', '{"session_id":"456","result":"ok"}').nativeId, '456')
+  assert.throws(() => decode('claude', '{"is_error":true}'))
+  for (const type of ['codex', 'claude']) assert.ok(invocation({ type, args: [] }, '123').includes('123'))
+})
