@@ -1,0 +1,236 @@
+'use strict'
+function mountConsole() {
+  if (location.protocol === 'file:') return
+  const dialog = document.querySelector('#admin'),
+    body = dialog.querySelector('section'),
+    error = dialog.querySelector('output')
+  const { esc } = OkAdmin
+  const routes = {}
+  const date = (ms) => (ms ? new Date(ms).toLocaleString() : '—')
+  const show = (v) =>
+    '<pre class="agentResult">' + esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) + '</pre>'
+  const call = async (action, id, data) => {
+    const res = await apiFetch(action === 'agents' ? '/api/agents' : '/api/core', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: action === 'agents' ? 'list' : action, id, data }),
+    })
+    const value = await res.json()
+    if (!res.ok) throw Error(value.error)
+    return value
+  }
+  const handle = (fn) => async (e) => {
+    e?.preventDefault()
+    const b = e?.submitter || e?.currentTarget
+    if (b) b.disabled = true
+    error.textContent = ''
+    try {
+      await fn()
+    } catch (err) {
+      error.textContent = err.message
+      if (!dialog.open) dialog.showModal()
+    } finally {
+      if (b) b.disabled = false
+    }
+  }
+  function page(title, html = '') {
+    dialog.querySelector('h2').textContent = title
+    body.innerHTML = html
+    error.textContent = ''
+    if (!dialog.open) dialog.showModal()
+    dialog.scrollTop = 0
+  }
+  function buttons(entries, parent = body) {
+    const bar = document.createElement('div')
+    bar.className = 'adminTools'
+    parent.append(bar)
+    for (const [name, fn] of Object.entries(entries)) {
+      if (!fn) continue
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'tool ' + (name === '删除' || name === '拒绝' ? 'danger' : '')
+      b.textContent = name
+      b.onclick = handle(fn)
+      bar.append(b)
+    }
+  }
+  function card(title, info, actions, detail = '') {
+    const el = document.createElement('article')
+    el.innerHTML = '<strong>' + esc(title) + '</strong><p>' + esc(info) + '</p>' + detail
+    body.append(el)
+    buttons(actions, el)
+  }
+  function form(fields, values, submit, label = '保存') {
+    const f = document.createElement('form')
+    const inputs = {}
+    for (const [key, title, kind = 'text', fallback = ''] of fields) {
+      const value = values[key] ?? fallback
+      const l = document.createElement('label')
+      l.className = 'control'
+      l.innerHTML = '<span>' + esc(title) + '</span>'
+      const multi = Array.isArray(value)
+      const input = document.createElement(
+        Array.isArray(kind) ? 'select' : kind === 'area' ? 'textarea' : 'input',
+      )
+      input.name = key
+      if (Array.isArray(kind)) {
+        input.multiple = multi
+        for (const opt of kind) {
+          const [v, text] = Array.isArray(opt) ? opt : [opt, opt]
+          input.add(new Option(text, v, false, multi ? value.includes(v) : value === v))
+        }
+      } else if (kind === 'checkbox') {
+        input.type = kind
+        input.checked = !!value
+      } else {
+        if (kind === 'area') input.rows = 4
+        else input.type = kind
+        input.value = value
+      }
+      inputs[key] = input
+      l.append(input)
+      f.append(l)
+    }
+    const save = document.createElement('button')
+    save.className = 'tool primary'
+    save.textContent = label
+    f.append(save)
+    f.onsubmit = handle(async () => {
+      const data = {}
+      for (const [k, input] of Object.entries(inputs))
+        data[k] = input.multiple
+          ? [...input.selectedOptions].map((o) => o.value)
+          : input.type === 'checkbox'
+            ? input.checked
+            : input.type === 'number'
+              ? Number(input.value)
+              : input.value
+      await submit(data)
+    })
+    body.append(f)
+    return inputs
+  }
+  function save(resource, item, data) {
+    return call(resource + (item.id ? '.update' : '.create'), item.id, data)
+  }
+  function remove(resource, item, back) {
+    return async () => {
+      if (confirm('删除「' + item.name + '」？')) {
+        await call(resource + '.delete', item.id)
+        await back()
+      }
+    }
+  }
+  function inspect(title, data, back) {
+    page(title, show(data))
+    buttons({ 返回: back })
+  }
+  async function sources() {
+    const rows = await call('receiver.list')
+    page('数据源 · 本机', '<p>文件按完整行增量采集。推送凭证只在生成时显示一次。</p>')
+    buttons({
+      新建数据源: () => editSource({}),
+      跨源检索: () => events(),
+      异常记录: async () => inspect('采集异常', await call('receiver.errors'), sources),
+    })
+    for (const s of rows) {
+      const token = async () => {
+        if (confirm('原凭证立即失效，确定重置？')) reveal(await call('receiver.rotate', s.id))
+      }
+      card(
+        s.name,
+        [
+          s.enabled ? '已启用' : '暂停',
+          s.mode,
+          s.format,
+          s.mode === 'pull' ? s.root + '/' + s.pattern : '/api/datasource/otel/' + s.id,
+        ].join(' · '),
+        {
+          事件: () => events(s.id),
+          编辑: () => editSource(s),
+          [s.enabled ? '暂停' : '启用']: async () => {
+            await call('receiver.update', s.id, { enabled: !s.enabled })
+            await sources()
+          },
+          采集:
+            s.mode === 'pull' &&
+            (async () => inspect('采集结果', await call('receiver.pull', s.id), sources)),
+          游标:
+            s.mode === 'pull' &&
+            (async () => inspect('文件游标', await call('receiver.cursors', s.id), sources)),
+          重置凭证: s.mode === 'push' && token,
+          删除: remove('receiver', s, sources),
+        },
+      )
+    }
+  }
+  function reveal(s) {
+    inspect(
+      '请保存推送凭证',
+      { url: location.origin + '/api/datasource/otel/' + s.id, Authorization: 'Bearer ' + s.token },
+      sources,
+    )
+  }
+  function editSource(s) {
+    page('配置数据源')
+    buttons({ 返回: sources })
+    const f = form(
+      [
+        ['name', '名称'],
+        ['mode', '接入', ['pull', 'push']],
+        ['format', '格式', ['jsonl', 'json', 'otlp']],
+        ['root', '绝对目录'],
+        ['match', '路径规则', ['glob', 'regex']],
+        ['pattern', '相对路径', 'text', '*.jsonl'],
+        ['intervalMs', '周期 ms', 'number', 60000],
+        ['order', '显示顺序', 'number', 0],
+        ['icon', '图标', ['db', 'terminal', 'clock', 'book', 'activity']],
+        ['enabled', '启用', 'checkbox'],
+      ],
+      s,
+      async (data) => {
+        const result = await save('receiver', s, data)
+        if (result.token) reveal(result)
+        else await sources()
+      },
+    )
+    f.mode.onchange = () => {
+      for (const k of ['root', 'match', 'pattern', 'intervalMs'])
+        f[k].parentElement.style.display = f.mode.value === 'pull' ? '' : 'none'
+    }
+    f.mode.onchange()
+  }
+  async function events(sourceId, filter = {}) {
+    const rows = await call('receiver.events', null, { ...filter, sourceId })
+    const back = () => events(sourceId, filter)
+    page('事件检索')
+    buttons({ 返回: sources })
+    form(
+      [
+        ['q', '全文'],
+        ['type', '事件类型'],
+      ],
+      filter,
+      (data) => events(sourceId, data),
+      '搜索',
+    )
+    for (const r of rows)
+      card(r.title, date(r.occurred_at) + ' · ' + r.content, {
+        详情: async () => inspect('事件详情', await call('receiver.event', r.id), back),
+      })
+    if (rows.length === 100)
+      buttons({ 下一页: () => events(sourceId, { ...filter, before: rows.at(-1).seq }) })
+  }
+  routes.sources = sources
+  document.addEventListener(
+    'click',
+    (e) => {
+      const b = e.target.closest('[data-admin]')
+      const fn = b && routes[b.dataset.admin]
+      if (!fn) return
+      e.stopImmediatePropagation()
+      handle(fn)()
+    },
+    true,
+  )
+}

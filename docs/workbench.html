@@ -680,6 +680,7 @@ nav{margin:6px 0 0;order:3;width:100%;height:42px;gap:0;justify-content:space-be
 <dialog id="admin" aria-label="工作台管理"><div class="drawerTop flex"><h2></h2><button aria-label="关闭管理">✕</button></div><output role="alert"></output><section></section></dialog>
 <script src="model.js"></script>
 <script src="management.js"></script>
+<script src="console.js"></script>
 <script src="jobs.js"></script>
 <script src="agents.js"></script>
 <script>
@@ -764,6 +765,7 @@ const phases=[
 const nav=[['home','dashboard','工作台'],['schedules','clock','定时任务'],['sources','db','数据源'],['loops','activity','Loop'],['tasks','checkBox','任务中心'],['skills','book','个人 Skill']];
 $('nav').innerHTML=nav.map(([key,i,n])=>'<button class="navItem '+(key==='home'?'active':'')+'" '+(key==='home'?'data-open':'data-admin')+'="'+key+'">'+icon(i)+n+'</button>').join('');
 mountAgents()
+mountConsole()
 const fmt=n=>n.toLocaleString('en-US'),clock=(d=new Date())=>d.toTimeString().slice(0,8);
 const box=(i,c)=>'<span class="ico" style="--col:'+c+'">'+icon(i)+'</span>';
 const badge=(s,c)=>'<span class="badge" style="--col:'+c+'">'+s+'</span>';

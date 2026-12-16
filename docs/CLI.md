@@ -1,4 +1,4 @@
-# OkLoop v0.4.0 命令行
+# OkLoop v0.5.0 命令行
 
 使用 Node.js 22.13+，推荐使用已验证的 Node.js 24。仓库无需安装第三方运行依赖。
 
@@ -139,3 +139,15 @@ Codex 使用 exec 的 JSON 事件和只读沙箱参数，Claude Code 使用非�
 配置、手工事件、管理动作和审批会持久化。旧版 schedules run 只记录模拟运行时间，任务 run 模拟完成，Loop run 模拟推进消费游标并处理一条可执行任务。此版本没有文件接收器或 Push 接收端，也不会写入个人 Skill 目录。
 
 网页的 2× 动画和「运行一轮」在标签页内模拟增量，临时任务、图表和动态不写回数据库。使用 `okloop live` 或 `okloop live --port 3210` 查看服务端最近收到的浏览器预览，含时间戳、各阶段工作量、趋势、数据源、任务、经验和最近 25 条动态。多标签页以最近一次上报为准。浏览器关闭后快照可能过时，服务重启后清空。preview- 前缀标识临时任务，仅用于展示。展示哪些 Loop 属于浏览器视图偏好。
+
+## v0.5.0
+
+服务启动后使用 okloop core 资源.操作 [ID] [--json JSON | --stdin]。删除加 --yes。okloop schema 中的 core 列出操作。正式数据与预览隔离。
+
+```sh
+okloop core receiver.create --json '{"name":"agent","root":"/tmp","pattern":"message-*.jsonl","enabled":true}'
+okloop core receiver.create --json '{"name":"push","mode":"push","format":"json","enabled":true}'
+okloop core receiver.events --json '{"q":"关键词"}'
+```
+
+POST /api/datasource/otel/ID 携带 Authorization Bearer 凭证。仅新建或 rotate 时返回令牌。格式为 jsonl、json 或 otlp（OTLP JSON 日志）。文件根目录使用绝对路径，match 选 glob 或 regex。单轮每文件最多 16 MiB，JSONL 需换行，非法行记入 intake_errors。按源和事件标识去重，无标识时使用原始 JSON 哈希。轮转后的旧文件需仍能被规则匹配。

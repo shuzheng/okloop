@@ -81,6 +81,28 @@ const cli = (...args) =>
     await admin.getByText(/Shell · 0 9/).waitFor()
     assert.equal(cli('jobs', 'list').data[0].cron, '0 9 * * 1-5')
     await click('关闭管理')
+    await p.click('nav [data-admin=sources]')
+    await click('新建数据源')
+    await admin.locator('[name=name]').fill('push demo')
+    await admin.locator('[name=mode]').selectOption('push')
+    await admin.locator('[name=enabled]').check()
+    await click('保存')
+    const token = JSON.parse(await admin.locator('pre').textContent())
+    assert.equal((await fetch(token.url, { method: 'POST', body: '{}' })).status, 401)
+    assert.equal(
+      (
+        await fetch(token.url, {
+          method: 'POST',
+          headers: { Authorization: token.Authorization },
+          body: '{"text":"demo-browser"}',
+        })
+      ).status,
+      200,
+    )
+    await click('返回')
+    await click('事件')
+    await admin.getByText(/demo-browser/).waitFor()
+    await click('关闭管理')
     for (const width of [320, 375, 390, 768, 781, 1024, 1440, 1920]) {
       await p.setViewportSize({ width, height: 900 })
       await p.waitForTimeout(70)
