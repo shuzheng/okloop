@@ -46,6 +46,8 @@ async function main() {
         'status',
         'daemon-logs',
         'snapshot',
+        'jobs list | get ID | create --json JSON | update ID --json JSON | delete ID --yes',
+        'jobs enable ID | disable ID | run ID [--async] | runs ID | result RUN_ID | cancel RUN_ID',
         'agents detect | list | get ID | create --json JSON | update ID --json JSON | delete ID --yes',
         'agents run ID --json {"prompt":"...","sessionId":"optional","rebuild":false} [--async]',
         'agents runs ID | result RUN_ID | cancel RUN_ID',
@@ -67,6 +69,26 @@ async function main() {
         '--if-revision N',
         '--yes for delete',
       ],
+      jobs: {
+        simulation: false,
+        kind: ['shell', 'agent'],
+        fields: [
+          'name',
+          'command',
+          'agentId',
+          'prompt',
+          'cwd',
+          'cron',
+          'intervalMs',
+          'timeoutMs',
+          'retries',
+          'retryDelayMs',
+          'overlap',
+          'enabled',
+        ],
+        overlap: ['skip', 'parallel'],
+        enabledByDefault: false,
+      },
       ...model.schema,
     })
   if (
@@ -76,13 +98,14 @@ async function main() {
     (['create', 'list'].includes(action) && id)
   )
     throw Error('多余参数')
-  if (asyncRun && !(key === 'agents' && action === 'run')) throw Error('仅 agents run 支持 --async')
-  if (key === 'agents') {
-    const write = ['run', 'create', 'update'].includes(action)
+  const managed = ['agents', 'jobs'].includes(key)
+  if (asyncRun && !(managed && action === 'run')) throw Error('仅 agents run 和 jobs run 支持 --async')
+  if (managed) {
+    const write = ['create', 'update'].includes(action) || (key === 'agents' && action === 'run')
     if (
       ![
         'list',
-        'detect',
+        ...(key === 'agents' ? ['detect'] : ['enable', 'disable']),
         'get',
         'create',
         'update',
@@ -103,10 +126,10 @@ async function main() {
       filter ||
       (dry && !['create', 'update', 'delete'].includes(action))
     )
-      throw Error('Agent 参数错误，请查看 okloop schema')
+      throw Error(key + ' 参数错误，请查看 okloop schema')
     if (action === 'delete' && !yes && !dry) throw Error('删除需要 --yes')
     const data = write ? parse(stdin ? fs.readFileSync(0, 'utf8') : json) : undefined
-    const send = await require('../lib/runtime').agentCall(home)
+    const send = await require('../lib/runtime').serviceCall(home, key)
     let result = await send({ action, id, data, dry })
     if (action === 'run' && !asyncRun) {
       let cancel = false

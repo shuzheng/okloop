@@ -102,3 +102,27 @@ test('authenticated daemon shares agent jobs with headless clients', async (t) =
   await assert.rejects(cli('agents', 'delete', id), /--yes/)
   await cli('agents', 'delete', id, '--yes')
 })
+test('daemon restores enabled jobs, protects API and shares CLI history', async (t) => {
+  const { home, cli } = fixture(t)
+  const { url } = await cli('start', '--port', '0')
+  assert.equal((await fetch(url + '/api/jobs', { method: 'POST' })).status, 401)
+  const job = (...args) => cli('jobs', ...args).then((r) => r.data)
+  const { id } = await job(
+    'create',
+    '--json',
+    JSON.stringify({ name: 'test', command: 'printf ok', cwd: home, intervalMs: 1000 }),
+  )
+  assert.equal((await job('run', id)).output, 'ok')
+  await job('enable', id)
+  await cli('restart')
+  let history = []
+  for (let i = 0; i < 30; i++) {
+    history = await job('runs', id)
+    if (history.some((r) => r.trigger === 'timer' && r.status === 'succeeded')) break
+    await sleep(100)
+  }
+  assert.ok(history.some((r) => r.trigger === 'timer' && r.status === 'succeeded'))
+  await job('disable', id)
+  assert.equal((await job('get', id)).nextAt, null)
+  await job('delete', id, '--yes')
+})
