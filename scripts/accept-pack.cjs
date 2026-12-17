@@ -12,7 +12,7 @@ const env = {
   OKLOOP_HOME: path.join(temp, 'home'),
   PATH: path.join(prefix, 'bin') + path.delimiter + process.env.PATH,
 }
-const run = (file, args) => execFileSync(file, args, { env, cwd: temp, encoding: 'utf8', timeout: 30000 })
+const run = (file, args, timeout = 30000) => execFileSync(file, args, { env, cwd: temp, encoding: 'utf8', timeout })
 const cli = (...args) => JSON.parse(run('okloop', args))
 let installed = false
 try {
@@ -65,7 +65,7 @@ try {
   cli('stop')
   assert.equal(cli('status').running, false)
   if (env.CHROMIUM_PATH)
-    process.stdout.write(run(process.execPath, [path.resolve('scripts/browser.cjs')]))
+    process.stdout.write(run(process.execPath, [path.resolve('scripts/browser.cjs')], 90000))
   if (env.PACK_DEST) fs.copyFileSync(pkg, path.join(env.PACK_DEST, name))
   console.log(name, 'global installation and lifecycle OK')
 } finally {

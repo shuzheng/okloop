@@ -82,6 +82,37 @@ const OkAdmin = (() => {
   }
   const modal = document.querySelector('#admin'),
     body = modal.querySelector('section')
+  const back = modal.querySelector('#adminBack')
+  const trail = []
+  // Keep read-only render callbacks, never replay a submit or a command.
+  function navigate(title, render, key = render) {
+    if (!modal.open) trail.length = 0
+    const index = key ? trail.findIndex((entry) => entry.key === key) : -1
+    if (index >= 0) trail.length = index
+    else if (trail.length) trail.at(-1).scroll = modal.scrollTop
+    if (render) trail.push({ key, title, render, scroll: 0 })
+    const parent = trail.at(render ? -2 : -1)
+    modal.querySelector('h2').textContent = title
+    back.hidden = !parent
+    back.title = parent ? '返回 · ' + parent.title : ''
+    back.onclick = parent && (async () => {
+      back.disabled = true
+      try {
+        await parent.render()
+        modal.scrollTop = parent.scroll
+      } catch (e) {
+        modal.querySelector('output').textContent = e.message
+      } finally {
+        back.disabled = false
+      }
+    })
+  }
+  modal.addEventListener('close', () => {
+    if (modal.open) return
+    trail.length = 0
+    back.onclick = null
+    back.hidden = true
+  })
   let db,
     resource,
     writing = false
@@ -166,7 +197,7 @@ const OkAdmin = (() => {
   function list(k) {
     resource = k
     modal.querySelector('output').textContent = ''
-    modal.querySelector('h2').textContent = k === 'logs' ? names[k] : names[k] + '管理'
+    navigate(k === 'logs' ? names[k] : names[k] + '管理', () => list(k), k)
     const rows = db[k]
     body.innerHTML =
       '<div class="adminTools">' +
@@ -195,8 +226,8 @@ const OkAdmin = (() => {
             '<article data-id="' +
             r.id +
             '"><strong>' +
-            (k === 'sources' ? icon(r.icon) : '') +
-            esc(r.name) +
+            (k === 'sources' ? sourceGlyph(r.icon) : '') +
+            esc(k === 'sources' ? sourceLabel(r) : r.name) +
             '</strong>' +
             ('enabled' in r ? '<small>' + (r.enabled ? '已启用' : '已暂停') + '</small>' : '') +
             '<p>' +
@@ -224,7 +255,7 @@ const OkAdmin = (() => {
     const k = resource,
       row = db[k].find((r) => r.id === id) || {}
     modal.querySelector('output').textContent = ''
-    modal.querySelector('h2').textContent = (id ? '编辑' : '新建') + names[k]
+    navigate((id ? '编辑' : '新建') + names[k])
     const controls = Object.entries(OkModel.schema.fields[k])
       .map(([field, type]) => {
         if (k === 'tasks' && id && ['status', 'loopId'].includes(field)) return ''
@@ -277,7 +308,6 @@ const OkAdmin = (() => {
               )
               .join('') +
             '</select>'
-          if (field === 'icon') control += '<span class="iconSample"></span>'
         } else if (typeof type === 'boolean')
           control = '<input type="checkbox"' + attr + (value ? ' checked' : '') + '>'
         else if (['command', 'prompt', 'note'].includes(field))
@@ -340,8 +370,8 @@ const OkAdmin = (() => {
       sync()
     }
     if (k === 'sources') {
+      sourceIconPicker(form.elements.icon)
       const sync = () => {
-        body.querySelector('.iconSample').innerHTML = icon(form.elements.icon.value)
         form.elements.path.closest('.control').hidden = form.elements.mode.value === 'push'
       }
       form.onchange = sync
@@ -399,6 +429,7 @@ const OkAdmin = (() => {
   modal.querySelector('[aria-label="关闭管理"]').onclick = () => modal.close()
   return {
     esc,
+    navigate,
     commit,
     error,
     async init() {

@@ -1,30 +1,253 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OkLoop · 本机登录</title>
-<style>
-body{background:#0e0f17;color:#edeef6;display:grid;place-content:center;min-height:90vh;font:15px/1.7 system-ui}
-main{padding:24px;max-width:440px}h1{color:#ff916b}code{color:#71e4c7}
-</style>
-<main><h1>OkLoop</h1><p>请在本机执行 <code>okloop start</code>，打开返回的 <code>loginUrl</code> 登录工作台。</p><p id="error" role="alert"></p></main>
-<script>
-window.addEventListener('hashchange',()=>{if(location.hash)location.reload()})
-;(async()=>{
- const token=location.hash.slice(1)||sessionStorage.getItem('okloop.session')
- if(location.hash)history.replaceState(null,'','/')
- if(!token)return
- if(!/^[0-9a-f]{64}$/.test(token))throw Error('登录链接无效')
- const response=await fetch('/workbench',{headers:{Authorization:'Bearer '+token},redirect:'error'})
- if(!response.ok){
-   sessionStorage.removeItem('okloop.session')
-   throw Error('登录已失效，请重新获取链接。')
- }
- sessionStorage.setItem('okloop.session',token)
- const html=await response.text()
- document.open()
- document.write(html)
- document.close()
-})().catch(e=>document.getElementById('error').textContent=e.message)
-</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OkLoop · 本机登录</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --base: #090a10;
+      --panel: #13141e;
+      --line: #2b2d3b;
+      --ink: #f3f3fa;
+      --sub: #acafc4;
+      --accent: #ffa17c;
+    }
+    :root[data-theme='light'] {
+      color-scheme: light;
+      --base: #f5f6fa;
+      --panel: white;
+      --line: #dfe2ed;
+      --ink: #202438;
+      --sub: #575e76;
+      --accent: #b84319;
+    }
+    body {
+      margin: 0;
+      background: var(--base);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      min-height: 100dvh;
+      padding: 20px;
+      font: 14px/1.65 system-ui;
+    }
+    body:has(main:not([hidden])) {
+      background:
+        radial-gradient(
+          ellipse at center,
+          color-mix(in srgb, var(--accent) 7%, transparent),
+          transparent 65%
+        ),
+        radial-gradient(var(--line) 0.85px, transparent 1px) 0 0/22px 22px,
+        var(--base);
+    }
+    main {
+      padding: clamp(22px, 5vw, 40px);
+      width: min(100%, 442px);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: bold 23px Arial;
+      letter-spacing: -0.8px;
+    }
+    header svg {
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    h1 {
+      margin: 26px 0 6px;
+      font-size: 21px;
+    }
+    p {
+      margin: 0;
+      color: var(--sub);
+    }
+    code {
+      color: var(--accent);
+      font:
+        600 14px ui-monospace,
+        monospace;
+    }
+    .command {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--base);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px 16px;
+      margin: 16px 0;
+    }
+    .command:before {
+      content: '❯';
+      color: var(--sub);
+    }
+    #copyCommand {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      margin-left: auto;
+      border: 0;
+      border-radius: 6px;
+      padding: 6px;
+      color: var(--sub);
+      background: transparent;
+      white-space: nowrap;
+      font: 13px system-ui;
+      cursor: pointer;
+    }
+    #copyCommand:is(:hover, :focus-visible),
+    #copyCommand[data-copied] {
+      color: var(--accent);
+    }
+    #copyHint:not(:empty) {
+      margin: -6px 0 12px;
+      font-size: 12px;
+      color: var(--accent);
+    }
+    @media (max-width: 360px) {
+      .command {
+        gap: 6px;
+        padding: 10px 8px;
+      }
+      .command code {
+        font-size: 13px;
+      }
+    }
+    footer {
+      margin-top: 24px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    #error:not(:empty) {
+      margin-top: 16px;
+      color: var(--accent);
+    }
+  </style>
+  <script>
+    try {
+      if (localStorage.getItem('okloop.workbench.theme') === 'light')
+        document.documentElement.dataset.theme = 'light'
+    } catch {}
+  </script>
+  <main hidden>
+    <header>
+      <svg
+        width="41"
+        height="38"
+        fill="none"
+        viewBox="0 0 48 36"
+        style="stroke-width: 5.4"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="brand" x1="0" y1="1" x2="1" y2="0">
+            <stop stop-color="#ff6c4c" />
+            <stop offset="1" stop-color="#ffc08d" />
+          </linearGradient>
+        </defs>
+        <path
+          stroke="url(#brand)"
+          d="M21 12C13 2 3 9 3 19C3 29 14 33 22 21L28 12C35 2 45 7 45 17C45 27 35 34 26 24"
+        /></svg
+      >OkLoop
+    </header>
+    <h1>登录本机工作台</h1>
+    <p>在这台电脑的终端执行以下命令。</p>
+    <div class="command">
+      <code>okloop start</code>
+      <button type="button" id="copyCommand" title="复制启动命令">
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          fill="none"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M9 9h12v12H9zM5 15H3V3h12v2" />
+        </svg>
+        <span aria-live="polite">复制</span>
+      </button>
+    </div>
+    <p id="copyHint" role="status"></p>
+    <p>打开命令返回的 <code>loginUrl</code> 即可登录。服务已启动时，重复执行会取回登录链接。</p>
+    <p id="error" role="alert"></p>
+    <footer>登录链接包含本机访问凭证，请勿分享。</footer>
+  </main>
+  <script>
+    function setupCopy() {
+      const button = document.querySelector('#copyCommand')
+      const command = document.querySelector('.command code')
+      const hint = document.querySelector('#copyHint')
+      const glyph = button.querySelector('path')
+      const original = glyph.getAttribute('d')
+      const label = button.querySelector('span')
+      let timer
+      function reset() {
+        label.textContent = '复制'
+        glyph.setAttribute('d', original)
+        button.removeAttribute('data-copied')
+        hint.textContent = ''
+      }
+      button.onclick = async () => {
+        clearTimeout(timer)
+        reset()
+        try {
+          await navigator.clipboard.writeText(command.textContent)
+          label.textContent = '已复制'
+          glyph.setAttribute('d', 'M4 12l5 5L20 6')
+          button.setAttribute('data-copied', '')
+          timer = setTimeout(reset, 1800)
+        } catch {
+          window.getSelection().selectAllChildren(command)
+          hint.textContent = '命令已选中，请按 ⌘C 或 Ctrl+C 复制。'
+        }
+      }
+    }
+    setupCopy()
+    window.addEventListener('hashchange', () => {
+      if (location.hash) location.reload()
+    })
+    ;(async () => {
+      const token = location.hash.slice(1) || sessionStorage.getItem('okloop.session')
+      if (location.hash) history.replaceState(null, '', '/')
+      if (!token) {
+        document.querySelector('main').hidden = false
+        return
+      }
+      if (!/^[0-9a-f]{64}$/.test(token)) throw Error('登录链接无效')
+      const response = await fetch('/workbench', {
+        headers: { Authorization: 'Bearer ' + token },
+        redirect: 'error',
+      })
+      if (!response.ok) {
+        sessionStorage.removeItem('okloop.session')
+        throw Error('登录已失效，请重新获取链接。')
+      }
+      sessionStorage.setItem('okloop.session', token)
+      const html = await response.text()
+      document.open()
+      document.write(html)
+      document.close()
+    })().catch((e) => {
+      document.querySelector('main').hidden = false
+      document.getElementById('error').textContent = e.message
+    })
+  </script>
 </html>

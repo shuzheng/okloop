@@ -1,4 +1,5 @@
 'use strict'
+const { setImmediate: yieldToIO } = require('node:timers/promises')
 const fs = require('node:fs'),
   path = require('node:path'),
   crypto = require('node:crypto')
@@ -45,6 +46,11 @@ module.exports = function (ctx) {
     'INSERT INTO events(id,datasource_id,source,event_type,source_event_id,title,content,url,occurred_at,raw_json,ingested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(datasource_id,source_event_id) DO NOTHING',
   )
   const due = new Map()
+  const pulls = new Map()
+  function invalidate(id) {
+    due.delete(id)
+    pulls.delete(id)
+  }
   function source(id) {
     const row = one('SELECT config_json FROM datasources WHERE id=?', id)
     if (!row) throw Error('数据源不存在')
@@ -114,7 +120,7 @@ module.exports = function (ctx) {
       if (old.format !== c.format) exec('DELETE FROM loop_datasource_cursors WHERE datasource_id=?', c.id)
       audit(id ? 'update' : 'create', 'source', c.id)
     })
-    due.delete(c.id)
+    invalidate(c.id)
     return { ...visible(c), ...(token ? { token } : {}) }
   }
   function problem(id, file, e) {
@@ -136,7 +142,8 @@ module.exports = function (ctx) {
       invalid++
       problem(c.id, file, e)
     }
-    for (const line of c.format === 'jsonl' ? text.split('\n') : [text]) {
+    const lines = c.format === 'jsonl' ? text.split('\n') : [text]
+    for (const [index, line] of lines.entries()) {
       if (!line.trim()) continue
       let rows
       try {
@@ -144,7 +151,7 @@ module.exports = function (ctx) {
       } catch (e) {
         if (c.format !== 'jsonl') throw e
         bad(e)
-        continue
+        return { added, duplicates, invalid, retryLine: index }
       }
       for (const value of rows) {
         let fields
@@ -152,6 +159,7 @@ module.exports = function (ctx) {
           fields = normalize(value)
         } catch (e) {
           bad(e)
+          if (c.format === 'jsonl') return { added, duplicates, invalid, retryLine: index }
           continue
         }
         if (insert.run(ulid(), c.id, ...fields, Date.now()).changes) added++
@@ -160,7 +168,7 @@ module.exports = function (ctx) {
     }
     return { added, duplicates, invalid }
   }
-  function fileBatch(c, file) {
+  async function fileBatch(c, file, total, cancelled) {
     const fd = fs.openSync(file, 'r')
     try {
       const stat = fs.fstatSync(fd)
@@ -186,29 +194,60 @@ module.exports = function (ctx) {
         if (bytes.length >= 16 * 1024 * 1024) throw Error('单条记录超过 16 MiB')
         return
       }
-      const end = offset + length
-      const sig = signature(end)
-      return atomic(() => {
-        const result = ingest(c, bytes.toString('utf8', 0, length), file)
-        exec(
-          'INSERT INTO loop_datasource_cursors VALUES(?,?,?,?,?,?) ON CONFLICT(datasource_id,file_path) DO UPDATE SET byte_offset=excluded.byte_offset,updated_at=excluded.updated_at,signature=excluded.signature',
-          ulid(),
-          c.id,
-          file,
-          end,
-          Date.now(),
-          sig,
-        )
-        return result
-      })
+      // Bound synchronous SQLite work. Yield only after committing events and their byte cursor.
+      let start = 0
+      while (start < length) {
+        let end = length
+        if (c.format === 'jsonl') {
+          end = start
+          for (let n = 0; n < 400 && end < length && end - start < 256 * 1024; n++)
+            end = bytes.indexOf(10, end) + 1
+        }
+        const result = atomic(() => {
+          const { retryLine, ...counts } = ingest(c, bytes.toString('utf8', start, end), file)
+          let consumed = end
+          if (retryLine !== undefined) {
+            consumed = start
+            for (let i = 0; i < retryLine; i++) consumed = bytes.indexOf(10, consumed) + 1
+          }
+          const cursor = offset + consumed
+          exec(
+            'INSERT INTO loop_datasource_cursors VALUES(?,?,?,?,?,?) ON CONFLICT(datasource_id,file_path) DO UPDATE SET byte_offset=excluded.byte_offset,updated_at=excluded.updated_at,signature=excluded.signature',
+            ulid(),
+            c.id,
+            file,
+            cursor,
+            Date.now(),
+            signature(cursor),
+          )
+          return counts
+        })
+        for (const k of Object.keys(result)) total[k] += result[k]
+        if (result.invalid || end === length) break
+        start = end
+        await yieldToIO()
+        if (cancelled()) break
+      }
     } finally {
       fs.closeSync(fd)
     }
   }
   function pull(id) {
+    if (pulls.has(id)) return pulls.get(id)
     const c = source(id)
     if (c.mode !== 'pull') throw Error('仅支持 Pull')
     due.set(id, Date.now() + c.intervalMs)
+    const cancelled = () => ctx.stopping() || pulls.get(id) !== pending
+    const pending = Promise.resolve()
+      .then(() => collect(c, cancelled))
+      .finally(() => {
+        if (pulls.get(id) === pending) pulls.delete(id)
+      })
+    pulls.set(id, pending)
+    return pending
+  }
+  async function collect(c, cancelled) {
+    const { id } = c
     const total = { added: 0, duplicates: 0, invalid: 0, errors: 0 }
     try {
       const re = c.match === 'regex' ? new RegExp(c.pattern) : null
@@ -216,6 +255,7 @@ module.exports = function (ctx) {
         ? fs.readdirSync(c.root, { recursive: true }).filter((f) => re.test(f))
         : fs.globSync(c.pattern, { cwd: c.root })
       for (const f of files) {
+        if (cancelled()) break
         const file = path.resolve(c.root, f)
         try {
           if (
@@ -223,8 +263,8 @@ module.exports = function (ctx) {
             path.relative(fs.realpathSync(c.root), fs.realpathSync(file)).startsWith('..')
           )
             continue
-          const result = fileBatch(c, file)
-          for (const k of Object.keys(result || {})) total[k] += result[k]
+          await fileBatch(c, file, total, cancelled)
+          await yieldToIO()
         } catch (e) {
           problem(id, file, e)
           total.errors++
@@ -257,7 +297,8 @@ module.exports = function (ctx) {
       .sort((a, b) => a.order - b.order)
   every(() => {
     for (const c of list())
-      if (c.enabled && c.mode === 'pull' && !(due.get(c.id) > Date.now())) pull(c.id)
+      if (c.enabled && c.mode === 'pull' && !pulls.has(c.id) && !(due.get(c.id) > Date.now()))
+        ctx.track(() => pull(c.id)).catch((error) => problem(c.id, c.root, error))
   })
   register('receiver.list', list)
   register('receiver.create', (_, data) => save(null, data))
@@ -267,7 +308,7 @@ module.exports = function (ctx) {
     source(id)
     if (one('SELECT 1 FROM loop_datasources WHERE datasource_id=?', id)) throw Error('请先解除 Loop 关联')
     exec('DELETE FROM datasources WHERE id=?', id)
-    due.delete(id)
+    invalidate(id)
     return { id }
   })
   register('receiver.pull', pull)

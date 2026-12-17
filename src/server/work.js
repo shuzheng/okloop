@@ -116,13 +116,14 @@ module.exports = function (ctx) {
     if (t.session_id && t.session_agent === c.executeAgent) data.sessionId = t.session_id
     const id = ulid(),
       now = Date.now()
-    atomic(() => {
-      exec(
-        "UPDATE tasks SET status='running',started_at=?,updated_at=?,finished_at=NULL WHERE id=?",
+    const claimed = atomic(() => {
+      const { changes } = exec(
+        "UPDATE tasks SET status='running',started_at=?,updated_at=?,finished_at=NULL WHERE id=? AND status IN ('pending','approved')",
         now,
         now,
         t.id,
       )
+      if (!changes) return false
       exec(
         "INSERT INTO task_logs(id,task_id,loop_id,status,started_at,created_at) VALUES(?,?,?,'running',?,?)",
         id,
@@ -131,7 +132,9 @@ module.exports = function (ctx) {
         now,
         now,
       )
+      return true
     })
+    if (!claimed) return null
     let status = 'failed',
       result = null,
       error = null,
@@ -216,7 +219,9 @@ module.exports = function (ctx) {
     for (const row of rows) {
       if (ctx.stopping()) break
       const t = task(row.id)
-      if (['approved', 'pending'].includes(t.status)) results.push(await execute(c, t))
+      if (!['approved', 'pending'].includes(t.status)) continue
+      const result = await execute(c, t)
+      if (result) results.push(result)
     }
     return { results }
   }

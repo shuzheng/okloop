@@ -28,10 +28,60 @@ const cli = (...args) =>
     await p.waitForSelector('.loopRow .phase')
     const a = cli('start', '--port', '0')
     await p.goto(a.url)
+    await p.locator('main header svg').waitFor()
+    await p.getByText('登录本机工作台').waitFor()
+    // Test copy without touching the user's clipboard.
+    await p.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (text) => {
+            window.copied = text
+          },
+        },
+      }),
+    )
+    await p.click('#copyCommand')
+    await p.getByText('已复制', { exact: true }).waitFor()
+    assert.equal(await p.evaluate(() => window.copied), 'okloop start')
+    await p.evaluate(() => {
+      navigator.clipboard.writeText = async () => {
+        throw new Error('denied')
+      }
+    })
+    await p.click('#copyCommand')
+    await p.locator('#copyHint:not(:empty)').waitFor()
+    assert.equal(await p.evaluate(() => getSelection().toString()), 'okloop start')
     assert.equal(await p.locator('#workspace').count(), 0)
     await p.goto(a.loginUrl)
     await p.waitForSelector('.loopRow .phase')
     assert.equal(new URL(p.url()).hash, '')
+    const checkToolbar = async () => {
+      const run = await p.locator('#run').boundingBox()
+      const toolbar = await p.locator('.toolbar').boundingBox()
+      assert.ok(Math.abs(run.x + run.width - toolbar.x - toolbar.width) < 2)
+    }
+    const checkHover = async () => {
+      for (const selector of ['#pause', '#run']) {
+        const button = p.locator(selector)
+        await button.hover()
+        await button.evaluate(async (el) => {
+          await Promise.all(el.getAnimations().map((a) => a.finished))
+        })
+        const styles = await button.evaluate((el) => {
+          const css = getComputedStyle(el)
+          return [css.boxShadow, css.filter, css.scale, css.backgroundImage]
+        })
+        assert.deepEqual(styles.slice(0, 3), ['none', 'none', 'none'])
+        if (selector === '#run') assert.match(styles[3], /^linear-gradient/)
+        else assert.equal(styles[3], 'none')
+      }
+    }
+    assert.equal(await p.locator('.panelTools [aria-haspopup=dialog]').count(), 6)
+    assert.equal(await p.locator('nav [aria-current=page]').textContent(), '工作台')
+    await checkToolbar()
+    await checkHover()
+    await p.mouse.move(80, 140, { steps: 5 })
+    await p.locator('.feedback').first().waitFor({ state: 'attached' })
     await p.click('#settingsButton')
     await p.waitForFunction(() => document.querySelector('#settings pre').textContent.includes('started'))
     assert.equal(cli('daemon-logs').data[0].event, 'started')
@@ -40,8 +90,21 @@ const cli = (...args) =>
     await p.uncheck('#settings input[name=rotation]')
     await Promise.all([p.waitForEvent('load'), p.click('#settings .primary')])
     await p.waitForSelector('html[data-theme=light] .phase')
+    await checkHover()
     assert.deepEqual(cli('settings', 'get').data, { theme: 'light', rotation: false, port: 0 })
     assert.equal(await p.locator('[data-auto]').first().getAttribute('aria-pressed'), 'false')
+    await p.click('#monitorBar')
+    await Promise.all([p.waitForEvent('load'), p.getByRole('button', { name: '本机监控' }).click()])
+    await p.locator('#workspace [data-admin=loops]').waitFor()
+    await p.locator('.setupSteps .next').waitFor()
+    assert.equal(await p.locator('.setupSteps button').count(), 4)
+    await p.click('.setupSteps button:first-child')
+    await p.getByRole('button', { name: '添加 Agent' }).waitFor()
+    await p.click('#admin [aria-label=关闭管理]')
+    await checkToolbar()
+    await p.click('#monitorBar')
+    await Promise.all([p.waitForEvent('load'), p.getByRole('button', { name: '查看演示' }).click()])
+    await p.waitForSelector('.loopRow .phase')
     await p.click('nav [data-admin=skills]')
     await p.getByRole('button', { name: '添加 Skill' }).click()
     await p.fill('#admin input[name=name]', 'demo-test')
@@ -65,7 +128,11 @@ const cli = (...args) =>
     await admin.locator('[name=command]').fill(process.execPath)
     await admin.locator('[name=args]').fill(JSON.stringify(['-e', 'process.stdin.pipe(process.stdout)']))
     await click('保存')
-    await click('测试与历史')
+    const echo = admin.locator('article').filter({ hasText: 'Echo' })
+    await echo.locator('.agentTitle svg').waitFor()
+    const testAgent = echo.getByRole('button', { name: '测试', exact: true })
+    assert.equal(await testAgent.evaluate((b) => b.classList.contains('primary')), false)
+    await testAgent.click()
     await admin.locator('[name=prompt]').fill('test <b>OK</b>')
     await click('执行测试')
     await admin.getByText(/succeeded/).waitFor()
@@ -96,6 +163,12 @@ const cli = (...args) =>
     await click('新建数据源')
     await admin.locator('[name=name]').fill('push demo')
     await admin.locator('[name=mode]').selectOption('push')
+    await admin.locator('.sourcePicker summary').click()
+    assert.equal(await admin.locator('.sourcePicker button svg').count(), 16)
+    await admin.getByRole('button', { name: '浏览器事件' }).waitFor()
+    await admin.getByRole('button', { name: 'Agent会话' }).waitFor()
+    await admin.locator('[data-icon=git]').click()
+    assert.equal(await admin.locator('[name=icon]').inputValue(), 'git')
     await admin.locator('[name=enabled]').check()
     await click('保存')
     const token = JSON.parse(await admin.locator('pre').textContent())
@@ -110,7 +183,11 @@ const cli = (...args) =>
       ).status,
       200,
     )
-    await click('返回')
+    await click('返回上一页')
+    await admin.locator('article strong svg path[fill]').first().waitFor()
+    await click('编辑')
+    assert.equal(await admin.locator('.sourcePicker summary').textContent(), 'GitLab 动态')
+    await click('返回上一页')
     await click('事件')
     await admin.getByText(/demo-browser/).waitFor()
     await click('关闭管理')
@@ -119,9 +196,11 @@ const cli = (...args) =>
     await click('创建 Loop')
     await admin.locator('[name=name]').fill('example loop')
     await admin.locator('[name=sourceIds]').selectOption({ index: 0 })
-    await admin.locator('[name=analyzeAgent]').selectOption({ index: 1 })
+    await admin.locator('[name=analyzeAgent]').selectOption({ label: 'Echo' })
     await click('保存')
     await admin.getByText('example loop', { exact: true }).waitFor()
+    await admin.getByText('仅手动', { exact: true }).waitFor()
+    await admin.locator('.flowLinks summary').click()
     await click('游标')
     await admin.locator('pre:has-text("seq")').waitFor()
     await click('关闭管理')
@@ -141,6 +220,24 @@ const cli = (...args) =>
     assert.equal(await p.locator('.loopRow').count(), 1)
     assert.equal(await p.locator('.loopRow canvas').count(), 1)
     await p.click('#monitorBar')
+    const back = admin.locator('#adminBack')
+    const heading = admin.locator('h2')
+    await heading.getByText('运行监控').waitFor()
+    assert.equal(await back.isVisible(), false)
+    await click('任务中心')
+    await click('待我确认')
+    await click('返回上一页')
+    await heading.getByText('任务中心').waitFor()
+    await click('返回上一页')
+    await heading.getByText('运行监控').waitFor()
+    assert.equal(await back.isVisible(), false)
+    await click('指标口径')
+    await back.waitFor()
+    await p.mouse.click(40, 200)
+    await admin.waitFor({ state: 'hidden' })
+    await p.click('#monitorBar')
+    await heading.getByText('运行监控').waitFor()
+    assert.equal(await back.isVisible(), false)
     await click('Playground')
     await click('比较两版')
     await admin.getByText('回放结果 · 未写入').waitFor()
@@ -154,7 +251,7 @@ const cli = (...args) =>
     const core = (action, id, data) =>
       cli('core', action, ...(id ? [id] : []), ...(data ? ['--json', JSON.stringify(data)] : [])).data
     const flow = core('flow.list')[0]
-    const profile = cli('agents', 'list').data[0]
+    const profile = cli('agents', 'list').data.find((a) => a.name === 'Echo')
     const program = `
       const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
       const r=p.stage==='analyze'?{decisions:p.events.map(e=>({action:'CREATE',content:'核对采集结果',reason:'sample',key:e.id,eventIds:[e.id],confirm:true}))}:
@@ -169,12 +266,29 @@ const cli = (...args) =>
       trustExecutor: true,
     })
     core('flow.analyze', flow.id)
+    await p.setViewportSize({ width: 375, height: 812 })
     await p.click('#inbox')
-    await click('详情')
+    await admin.locator('.taskRow [data-state=waiting_hitl]').waitFor()
+    await admin.locator('.taskRow').click()
+    await admin.locator('.taskDecisions .primary').waitFor()
+    assert.equal(await admin.locator('.primary').count(), 1)
+    assert.equal(await admin.locator('pre').count(), 0)
+    await admin.locator('.taskRecords summary').first().click()
+    await admin.getByText('demo-browser').waitFor()
+    await admin.locator('.taskEditor summary').first().click()
+    await admin.locator('.taskEditor textarea').first().waitFor()
+    assert.ok(await admin.evaluate((el) => el.scrollWidth <= el.clientWidth))
     await click('批准')
     await admin.getByText('暂无任务').waitFor()
     await click('关闭管理')
     assert.equal(core('flow.execute', flow.id).results[0].status, 'succeeded')
+    await p.click('nav [data-admin=tasks]')
+    await admin.locator('.taskRow [data-state=succeeded]').waitFor()
+    await admin.locator('.taskRow').click()
+    await admin.locator('.taskResult').getByText('reviewed').waitFor()
+    await click('关闭管理')
+    await p.locator('.queueClear').waitFor()
+    await p.setViewportSize({ width: 1440, height: 900 })
     await fetch(token.url, {
       method: 'POST',
       headers: { Authorization: token.Authorization },
@@ -192,6 +306,7 @@ const cli = (...args) =>
     cli('settings', 'update', '--json', '{"theme":"dark"}')
     await p.reload()
     await p.locator('.loopRow [data-ref=phase1]').waitFor()
+    assert.equal(await p.locator('[data-ref=loopInfo] strong').textContent(), 'example loop')
     assert.equal(await p.locator('.loopRow .metric').count(), 4)
     assert.equal(await p.locator('.loopRow .written').textContent(), '2')
     assert.equal(await p.locator('.loopRow .consumed').textContent(), '1')
@@ -258,7 +373,7 @@ const cli = (...args) =>
     await p.click('#monitorBar')
     await Promise.all([p.waitForEvent('load'), click('查看演示')])
     await p.locator('.loopRow .phase').first().waitFor()
-    assert.equal(await p.locator('.toolbar .status').textContent(), '模拟运行中')
+    assert.equal(await p.locator('.toolbar .status').textContent(), '模拟运行中（点击左侧进入真实环境）')
     await p.close()
     assert.equal(cli('status').pid, a.pid)
     assert.deepEqual(err, [])

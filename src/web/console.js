@@ -33,8 +33,8 @@ function mountConsole() {
       if (b) b.disabled = false
     }
   }
-  function page(title, html = '') {
-    dialog.querySelector('h2').textContent = title
+  function page(title, html = '', render, key) {
+    OkAdmin.navigate(title, render, key)
     body.innerHTML = html
     error.textContent = ''
     if (!dialog.open) dialog.showModal()
@@ -45,7 +45,7 @@ function mountConsole() {
     bar.className = 'adminTools'
     parent.append(bar)
     for (const [name, fn] of Object.entries(entries)) {
-      if (!fn) continue
+      if (!fn || (name === '返回' && !dialog.querySelector('#adminBack').hidden)) continue
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'tool ' + (name === '删除' || name === '拒绝' ? 'danger' : '')
@@ -53,19 +53,21 @@ function mountConsole() {
       b.onclick = handle(fn)
       bar.append(b)
     }
+    return bar
   }
   function card(title, info, actions, detail = '') {
     const el = document.createElement('article')
     el.innerHTML = '<strong>' + esc(title) + '</strong><p>' + esc(info) + '</p>' + detail
     body.append(el)
     buttons(actions, el)
+    return el
   }
-  function form(fields, values, submit, label = '保存') {
+  function form(fields, values, submit, label = '保存', parent = body) {
     const f = document.createElement('form')
     const inputs = {}
     for (const [key, title, kind = 'text', fallback = ''] of fields) {
       const value = values[key] ?? fallback
-      const l = document.createElement('label')
+      const l = document.createElement(key === 'icon' ? 'div' : 'label')
       l.className = 'control'
       l.innerHTML = '<span>' + esc(title) + '</span>'
       const multi = Array.isArray(value)
@@ -92,7 +94,7 @@ function mountConsole() {
       f.append(l)
     }
     const save = document.createElement('button')
-    save.className = 'tool primary'
+    save.className = parent === body ? 'tool primary' : 'tool'
     save.textContent = label
     f.append(save)
     f.onsubmit = handle(async () => {
@@ -107,7 +109,7 @@ function mountConsole() {
               : input.value
       await submit(data)
     })
-    body.append(f)
+    parent.append(f)
     return inputs
   }
   function save(resource, item, data) {
@@ -127,7 +129,7 @@ function mountConsole() {
   }
   async function sources() {
     const rows = await call('receiver.list')
-    page('数据源 · 本机', '<p>文件按完整行增量采集。推送凭证只在生成时显示一次。</p>')
+    page('数据源 · 本机', '<p>文件按完整行增量采集。推送凭证只在生成时显示一次。</p>', sources)
     buttons({
       新建数据源: () => editSource({}),
       跨源检索: () => events(),
@@ -137,8 +139,8 @@ function mountConsole() {
       const token = async () => {
         if (confirm('原凭证立即失效，确定重置？')) reveal(await call('receiver.rotate', s.id))
       }
-      card(
-        s.name,
+      const row = card(
+        sourceLabel(s),
         [
           s.enabled ? '已启用' : '暂停',
           s.mode,
@@ -162,6 +164,7 @@ function mountConsole() {
           删除: remove('receiver', s, sources),
         },
       )
+      row.querySelector('strong').insertAdjacentHTML('afterbegin', sourceGlyph(s.icon))
     }
   }
   function reveal(s) {
@@ -184,16 +187,17 @@ function mountConsole() {
         ['pattern', '相对路径', 'text', '*.jsonl'],
         ['intervalMs', '周期 ms', 'number', 60000],
         ['order', '显示顺序', 'number', 0],
-        ['icon', '图标', ['db', 'terminal', 'clock', 'book', 'activity']],
+        ['icon', '图标', Object.keys(sourceIcons), 'db'],
         ['enabled', '启用', 'checkbox'],
       ],
-      s,
+      { ...s, name: sourceLabel(s) || '' },
       async (data) => {
         const result = await save('receiver', s, data)
         if (result.token) reveal(result)
         else await sources()
       },
     )
+    sourceIconPicker(f.icon)
     f.mode.onchange = () => {
       for (const k of ['root', 'match', 'pattern', 'intervalMs'])
         f[k].parentElement.style.display = f.mode.value === 'pull' ? '' : 'none'
@@ -203,7 +207,7 @@ function mountConsole() {
   async function events(sourceId, filter = {}) {
     const rows = await call('receiver.events', null, { ...filter, sourceId })
     const back = () => events(sourceId, filter)
-    page('事件检索')
+    page('事件检索', '', () => events(sourceId, filter), events)
     buttons({ 返回: sources })
     form(
       [
@@ -223,7 +227,11 @@ function mountConsole() {
   }
   async function personal() {
     const rows = await call('personal.list')
-    page('个人 Skill · 本机', '<p>导入已有目录，或在空目录创建 SKILL.md。移除配置保留文件。</p>')
+    page(
+      '个人 Skill · 本机',
+      '<p>导入已有目录，或在空目录创建 SKILL.md。移除配置保留文件。</p>',
+      personal,
+    )
     buttons({ '添加 Skill': () => editSkill({}) })
     for (const s of rows)
       card(s.name, s.root, {
@@ -265,6 +273,8 @@ function mountConsole() {
         esc(s.root) +
         '</p>' +
         show(info.status === null ? 'Git 不可用' : (info.status || '工作区干净') + '\n' + info.history),
+      () => browse(s),
+      browse,
     )
     buttons({ 返回: personal })
     for (const file of info.files)
@@ -279,9 +289,10 @@ function mountConsole() {
     const items = await call('flow.list')
     page(
       'Loop · 本机',
-      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。启用调度可能产生费用。</p>',
+      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。勾选「启动运行」后，自动调用 Agent 可能产生费用。</p>',
+      flows,
     )
-    buttons({ '创建 Loop': () => editFlow({}) })
+    buttons({ '创建 Loop': () => editFlow({}) }).firstElementChild.classList.add('primary')
     for (const f of items) {
       const actions = {}
       for (const [key, title] of Object.entries(stageNames))
@@ -292,31 +303,59 @@ function mountConsole() {
             if (dialog.open && dialog.querySelector('h2').textContent === title + '中…')
               inspect(title + '结果', r, flows)
           }
-      card(
-        f.name,
-        (f.enabled ? '调度中' : '暂停') +
-          ' · ' +
-          f.sourceIds.length +
-          ' 个来源 · 每批 ' +
-          f.batch +
-          ' 条',
+      const row = document.createElement('article')
+      const scheduled = Object.keys(stageNames).some((stage) => f[stage + 'Ms'] > 0)
+      const active = scheduled && f.enabled
+      row.className = 'flowCard'
+      row.innerHTML = `<div class="flowTitle"><strong>${esc(f.name)}</strong>
+        <span class="stateTag" data-state="${active ? 'succeeded' : 'paused'}">${active ? '调度中' : scheduled ? '已暂停' : '仅手动'}</span></div>
+        <p>${f.sourceIds.length} 个数据源 · 每批 ${f.batch} 条</p>`
+      if (!scheduled)
+        row.insertAdjacentHTML(
+          'beforeend',
+          '<p>三个阶段周期均为 0。点击「分析」手动试跑，或设置周期并勾选「启动运行」。</p>',
+        )
+      body.append(row)
+      if (Object.keys(actions).length) {
+        const stages = buttons(actions, row)
+        stages.classList.add('stageActions')
+        const glyphs = { 分析: 'scan', 执行: 'bolt', 进化: 'spark' }
+        for (const b of stages.children) b.insertAdjacentHTML('afterbegin', icon(glyphs[b.textContent]))
+      }
+      const links = buttons(
         {
-          ...actions,
           编辑: () => editFlow(f),
-          [f.enabled ? '暂停' : '启用']: async () => {
-            await call('flow.update', f.id, { enabled: !f.enabled })
-            await flows()
-          },
-          游标: async () => inspect('增量游标', await call('flow.cursors', f.id), flows),
           历史: () => flowHistory(f),
+          [f.enabled ? '暂停' : '启用']:
+            scheduled &&
+            (async () => {
+              await call('flow.update', f.id, { enabled: !f.enabled })
+              await flows()
+            }),
+        },
+        row,
+      )
+      links.classList.add('flowLinks')
+      const more = document.createElement('details')
+      more.innerHTML = '<summary>更多' + icon('down') + '</summary>'
+      links.append(more)
+      buttons(
+        {
+          游标: async () => inspect('增量游标', await call('flow.cursors', f.id), flows),
           删除: remove('flow', f, flows),
         },
+        more,
       )
     }
   }
   async function flowHistory(f, stage) {
     const rows = await call('flow.history', f.id)
-    page(f.name + ' · ' + (stageNames[stage] || '阶段') + '历史')
+    page(
+      f.name + ' · ' + (stageNames[stage] || '阶段') + '历史',
+      '',
+      () => flowHistory(f, stage),
+      flowHistory,
+    )
     buttons({ 返回: flows })
     if (!rows.some((row) => !stage || stage === row.stage))
       body.insertAdjacentHTML('beforeend', '<p>暂无阶段记录</p>')
@@ -343,7 +382,7 @@ function mountConsole() {
     buttons({ 返回: flows })
     const fields = [
       ['name', '名称'],
-      ['sourceIds', '数据源', options(src), []],
+      ['sourceIds', '数据源', src.map((s) => [s.id, sourceLabel(s)]), []],
       ['skillId', '个人 Skill', options(skills)],
       [
         'first',
@@ -362,8 +401,10 @@ function mountConsole() {
         [key + 'Prompt', label + '提示词', 'area'],
         [key + 'Ms', label + '周期 ms', 'number', 0],
       )
-    fields.push(['trustExecutor', '信任自定义执行器', 'checkbox'], ['enabled', '启用调度', 'checkbox'])
+    fields.push(['trustExecutor', '信任自定义执行器', 'checkbox'], ['enabled', '启动运行', 'checkbox'])
     form(fields, f, async (data) => {
+      if (data.enabled && !Object.keys(stageNames).some((stage) => data[stage + 'Ms'] > 0))
+        throw Error('请至少为一个阶段设置周期（至少 1000 ms），或取消勾选「启动运行」后手动运行。')
       await save('flow', f, data)
       await flows()
     })
@@ -392,11 +433,66 @@ function mountConsole() {
   setInterval(() => {
     if (!document.hidden) badge().catch(() => {})
   }, 5000)
+  function stateTag(t) {
+    const status = t.uncertain ? 'uncertain' : t.status || 'waiting_hitl'
+    const text = t.uncertain ? '需核对' : states[status] || status
+    return `<span class="stateTag" data-state="${esc(status)}">${esc(text)}</span>`
+  }
+  function taskRow(t, back) {
+    const row = document.createElement('button')
+    row.className = 'taskRow'
+    row.innerHTML = stateTag(t) + '<span>' + esc(t.content) + '</span>' + icon('right')
+    row.title = t.content
+    row.onclick = handle(() => taskDetail(t.id, back))
+    body.append(row)
+  }
+  function taskRecords(t) {
+    const block = (title, text, fields = {}) => {
+      const meta = Object.entries(fields)
+        .filter(([, value]) => value)
+        .map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)
+        .join('')
+      return `<section class="taskText"><h4>${title}</h4><p>${esc(text)}</p>${meta ? '<dl>' + meta + '</dl>' : ''}</section>`
+    }
+    const group = (
+      title,
+      items,
+    ) => `<details class="taskRecords"><summary>${title} · ${items.length}</summary>
+      ${items.join('') || '<p>暂无记录</p>'}</details>`
+    return (
+      (t.feedback ? block('补充信息', t.feedback) : '') +
+      group(
+        '事件依据',
+        t.events.map((e) => block(esc(e.title), e.content, { 事件ID: e.id })),
+      ) +
+      group(
+        '执行记录',
+        t.logs.map((log) =>
+          block(stateTag(log) + ' ' + date(log.started_at), log.error || log.result || '尚无执行结果', {
+            结束时间: log.finished_at && date(log.finished_at),
+            日志ID: log.id,
+            运行ID: log.agent_run_id,
+            会话ID: log.session_id,
+          }),
+        ),
+      )
+    )
+  }
+  function taskEditor(title, value, submit, label) {
+    const editor = document.createElement('details')
+    editor.className = 'taskEditor'
+    editor.innerHTML = '<summary>' + title + icon('down') + '</summary>'
+    body.append(editor)
+    const fields = form([['text', title, 'area']], { text: value }, submit, label, editor)
+    fields.text.required = true
+  }
   async function work(waiting = false, offset = 0) {
     const rows = await call(waiting ? 'work.inbox' : 'work.list', null, { offset })
     page(
       waiting ? '待我确认' : '任务中心',
       '<p>按 Loop 分组。审批后由下一轮执行，运行中断时请先核对外部状态。</p>',
+      () => work(waiting, offset),
+      'work:' + waiting + ':' + offset,
     )
     buttons({
       [waiting ? '全部任务' : '待我确认']: () => work(!waiting),
@@ -405,17 +501,24 @@ function mountConsole() {
     })
     if (!rows.length) body.insertAdjacentHTML('beforeend', '<p>暂无任务</p>')
     for (const group of Object.values(Object.groupBy(rows, (r) => r.loop_id))) {
-      body.insertAdjacentHTML('beforeend', '<h3>' + esc(group[0].loopName) + '</h3>')
-      for (const t of group)
-        card(t.content, t.uncertain ? '结果不确定，请核对' : states[t.status] || '待我确认', {
-          详情: () => taskDetail(t.id, () => work(waiting, offset)),
-        })
+      body.insertAdjacentHTML(
+        'beforeend',
+        `<h3 class="taskGroup">${esc(group[0].loopName)}<span>${group.length}</span></h3>`,
+      )
+      for (const t of group) taskRow(t, () => work(waiting, offset))
     }
     if (rows.length === 100 && !waiting) buttons({ 下一页: () => work(false, offset + 100) })
   }
   async function taskDetail(id, back) {
     const t = await call('work.detail', id)
-    page(states[t.status], show(t.content) + show(t.error || t.result || '尚无执行结果'))
+    page(
+      '任务详情',
+      `<div class="taskSummary">${stateTag(t)}<time>${date(t.updated_at)}</time></div>
+      <div class="taskBody">${esc(t.content)}</div>` +
+        (t.error || t.result
+          ? `<div class="taskResult"><b>${t.error ? '异常信息' : '执行结果'}</b><p>${esc(t.error || t.result)}</p></div>`
+          : ''),
+    )
     const act = (name, data) => async () => {
       if (name === 'approve' && t.uncertain && !confirm('已核对外部结果并确认可以继续？')) return
       if (['retry', 'rerun'].includes(name) && !confirm('确认重新执行？请先检查是否已产生外部操作。'))
@@ -426,7 +529,7 @@ function mountConsole() {
     }
     const wait = t.status === 'waiting_hitl',
       editable = wait || ['approved', 'pending'].includes(t.status)
-    buttons({
+    const controls = buttons({
       返回: back,
       批准: wait && act('approve', { verified: true }),
       拒绝: wait && act('reject'),
@@ -434,18 +537,17 @@ function mountConsole() {
       重试: t.status === 'failed' && act('retry'),
       重新执行: ['succeeded', 'cancelled', 'rejected'].includes(t.status) && act('rerun'),
     })
-    if (wait) form([['text', '补充信息', 'area']], {}, (data) => act('supplement', data)(), '补充')
-    if (editable)
-      form(
-        [['text', '任务内容', 'area']],
-        { text: t.content },
-        (data) => act('edit', data)(),
-        '修改并待审',
-      )
-    body.insertAdjacentHTML(
-      'beforeend',
-      '<p>反馈、事件依据及执行记录</p>' + show({ feedback: t.feedback, events: t.events, logs: t.logs }),
-    )
+    controls.classList.add('taskDecisions')
+    for (const b of controls.children) {
+      if (b.textContent === '批准') {
+        b.classList.add('primary')
+        b.insertAdjacentHTML('afterbegin', icon('checkBox'))
+      }
+      if (b.textContent === '取消') b.classList.add('quietCancel')
+    }
+    if (wait) taskEditor('补充信息', '', (data) => act('supplement', data)(), '补充')
+    if (editable) taskEditor('修改任务', t.content, (data) => act('edit', data)(), '修改并待审')
+    body.insertAdjacentHTML('beforeend', taskRecords(t))
   }
   routes.tasks = () => work()
   routes.inbox = () => work(true)
@@ -458,6 +560,8 @@ function mountConsole() {
     page(
       s.name + ' · 进化历史',
       '<p>两条独立依据后生成变更，仅写入 references/okloop.md。批准前检查脱敏及准确性。</p>',
+      back,
+      changes,
     )
     buttons({ 返回: personal, 刷新: back })
     for (const p of patches)
@@ -492,11 +596,11 @@ function mountConsole() {
   }
   // The diagram owns the layout and animation. This drawer only handles live actions.
   const overview = () => call('monitor.overview', null, { workbench: true })
-  function tools(live) {
-    handle(async () => {
+  async function tools(live) {
+    return handle(async () => {
       const s = await overview()
       const percent = (n) => (n == null ? '暂无样本' : n + '%')
-      page('运行监控', '<p>本机数据 · ' + date(s.now) + '</p>')
+      page('运行监控', '<p>本机数据 · ' + date(s.now) + '</p>', () => tools(live), tools)
       buttons({
         [live ? '查看演示' : '本机监控']: () => {
           sessionStorage.setItem('okloop.mode', live ? 'demo' : 'live')
@@ -559,8 +663,12 @@ function mountConsole() {
       const back = async () => {
         const rows = await call('work.list', loop.id, { status })
         if (status === 'pending') rows.push(...(await call('work.list', loop.id, { status: 'approved' })))
-        page(loop.name + ' · ' + (states[status] || '任务中心'), rows.length ? '' : '<p>暂无任务</p>')
-        for (const t of rows) card(t.content, states[t.status], { 详情: () => taskDetail(t.id, back) })
+        page(
+          loop.name + ' · ' + (states[status] || '任务中心'),
+          rows.length ? '' : '<p>暂无任务</p>',
+          back,
+        )
+        for (const t of rows) taskRow(t, back)
       }
       return back()
     })()
@@ -605,7 +713,7 @@ function mountConsole() {
     )
   routes.errors = async () => {
     const rows = await call('monitor.errors')
-    page('异常记录', '<p>最近 100 条 · ' + rows.length + ' 条</p>')
+    page('异常记录', '<p>最近 100 条 · ' + rows.length + ' 条</p>', routes.errors)
     for (const r of rows) card(r.kind, date(r.at), { 详情: () => inspect('异常详情', r, routes.errors) })
   }
   async function playground(filter = {}, preset = {}) {
@@ -613,6 +721,8 @@ function mountConsole() {
     page(
       'Playground · 隔离回放',
       '<p>在内存里比较同一批事件。规则模式仅识别 包含「词」、排除「词」、人工确认、沉淀「经验」。其他文字不参与判断。可选填两版 decisions JSON 数组，按实际模型输出回放。不会调用模型或工具。</p>',
+      () => playground(filter, preset),
+      playground,
     )
     form([['q', '全文检索']], filter, (d) => playground(d), '搜索事件')
     if (!rows.length) {
@@ -679,5 +789,9 @@ function mountConsole() {
     },
     true,
   )
-  return { overview, tools, openNode, confirmRound }
+  async function setupCounts() {
+    const [agents, skills] = await Promise.all([call('agents'), call('personal.list')])
+    return [agents.length, skills.length]
+  }
+  return { overview, tools, openNode, confirmRound, setupCounts }
 }

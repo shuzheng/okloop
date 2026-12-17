@@ -77,6 +77,15 @@ function registry(sql) {
   }
   return function command({ action, id, data, dry }) {
     if (action === 'detect') return detect()
+    if (action === 'discover') {
+      const saved = command({ action: 'list' })
+      for (const profile of detect()) {
+        // Keep edited profiles and custom wrappers. Detection never executes an agent.
+        if (saved.some((a) => a.type === profile.type || a.command === profile.command)) continue
+        saved.push(command({ action: 'create', data: profile, dry }))
+      }
+      return saved
+    }
     if (action === 'list')
       return sql
         .prepare('SELECT config FROM agents ORDER BY rowid')

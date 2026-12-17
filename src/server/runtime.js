@@ -140,6 +140,7 @@ async function host(home, port) {
     server.listen(port, '127.0.0.1', resolve)
   })
   try {
+    agents.command({ action: 'discover' })
     const info = {
       port: server.address().port,
       pid: process.pid,

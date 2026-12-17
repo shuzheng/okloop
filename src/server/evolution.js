@@ -60,6 +60,50 @@ module.exports = function (ctx) {
     )
     return id
   }
+  function finishWrite(p, rollback) {
+    const status = rollback ? 'rolled_back' : 'applied'
+    atomic(() => {
+      exec(
+        "UPDATE patches SET status=?, detail=json_remove(detail,'$.rollback') WHERE id=?",
+        status,
+        p.id,
+      )
+      for (const entry of p.detail.entries)
+        exec(
+          'UPDATE lessons SET state=? WHERE id=?',
+          rollback ? 'candidate' : entry.forget ? 'forgotten' : 'applied',
+          entry.id,
+        )
+      audit(status, 'evolution', p.id)
+    })
+    return status
+  }
+  function recoverWrite(id) {
+    const p = get(id)
+    // Older writes have no direction marker. Only an already applied patch could be rolling back.
+    const rollback =
+      p.detail.rollback ??
+      !!one(
+        "SELECT 1 FROM audit_log WHERE target_type='evolution' AND target_id=? AND action='applied'",
+        id,
+      )
+    let matches = false
+    try {
+      if (personal.get(p.skill_id).root === p.root)
+        matches = current(p.root) === (rollback ? p.before_text : p.after_text)
+    } catch {
+      // A missing Skill or inaccessible file must not prevent service startup.
+    }
+    if (matches) return finishWrite(p, rollback)
+    // Preserve external edits. The normal retry path still checks the original content and permissions.
+    const status = rollback ? 'applied' : 'pending'
+    atomic(() => {
+      exec("UPDATE patches SET status=?,detail=json_remove(detail,'$.rollback') WHERE id=?", status, id)
+      audit('recover', 'evolution', id, { status })
+    })
+  }
+  for (const { id } of query("SELECT id FROM patches WHERE status='writing'")) recoverWrite(id)
+
   function write(id, rollback = false) {
     const p = get(id),
       skill = personal.get(p.skill_id)
@@ -90,23 +134,22 @@ module.exports = function (ctx) {
     if (to !== null) fs.writeFileSync(tmp, to, { flag: 'wx', mode: 0o600 })
     try {
       if (current(skill.root) !== from) throw Error('写入冲突')
-      exec("UPDATE patches SET status='writing' WHERE id=?", id)
-      if (to === null) fs.unlinkSync(target)
-      else fs.renameSync(tmp, target)
+      exec(
+        "UPDATE patches SET status='writing',detail=json_set(detail,'$.rollback',json(?)) WHERE id=?",
+        JSON.stringify(rollback),
+        id,
+      )
+      try {
+        if (to === null) fs.unlinkSync(target)
+        else fs.renameSync(tmp, target)
+      } catch (error) {
+        recoverWrite(id)
+        throw error
+      }
     } finally {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
     }
-    const status = rollback ? 'rolled_back' : 'applied'
-    atomic(() => {
-      exec('UPDATE patches SET status=? WHERE id=?', status, id)
-      for (const entry of p.detail.entries)
-        exec(
-          'UPDATE lessons SET state=? WHERE id=?',
-          rollback ? 'candidate' : entry.forget ? 'forgotten' : 'applied',
-          entry.id,
-        )
-      audit(status, 'evolution', id)
-    })
+    const status = finishWrite(p, rollback)
     if (skill.commit) {
       try {
         git('add', '--', file)

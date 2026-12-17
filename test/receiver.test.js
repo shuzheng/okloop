@@ -60,3 +60,43 @@ test('regex rotation, truncation, partial lines, cross-source search, five envel
   assert.equal((await call('receiver.events', null, { q: 'demo' })).length, 2)
   assert.equal((await call('receiver.events', null, { q: '企信' })).length, 1)
 })
+
+test('JSONL retries an equal-length repair before an unchanged 256-byte tail', async (t) => {
+  const { home, create, call, sql } = fixture(t)
+  const { id } = await create('receiver', { name: 'repair', root: home })
+  const file = home + '/repair.jsonl'
+  const prefix = '{"id":"前缀"}\r\n\n'
+  const suffix = JSON.stringify({ id: 'tail', text: 'x'.repeat(300) }) + '\n'
+  const write = (separator) =>
+    fs.writeFileSync(file, prefix + '{"id"' + separator + '"fixed"}\n' + suffix)
+  const cursor = async () => (await call('receiver.cursors', id))[0].byte_offset
+  write('=')
+  assert.equal((await call('receiver.pull', id)).invalid, 1)
+  assert.equal(await cursor(), Buffer.byteLength(prefix))
+  write(':')
+  assert.equal((await call('receiver.pull', id)).added, 2)
+  assert.equal(await cursor(), fs.statSync(file).size)
+  assert.equal(sql.prepare("SELECT count(*) n FROM events WHERE source_event_id='fixed'").get().n, 1)
+  assert.equal((await call('receiver.pull', id)).added, 0)
+})
+
+test('large imports yield to edits, coalesce pulls and resume from committed records', async (t) => {
+  const { home, call, create, sql } = fixture(t)
+  const { id } = await create('receiver', { name: 'first', root: home, enabled: true })
+  const lines = Array.from({ length: 5000 }, (_, id) => JSON.stringify({ id, text: '事件' + id }) + '\n')
+  fs.writeFileSync(home + '/data.jsonl', lines.join(''))
+  const pull = () => call('receiver.pull', id)
+  const first = pull(),
+    concurrent = pull()
+  await new Promise((resolve) => setImmediate(resolve))
+  const count = sql.prepare('SELECT count(*) n FROM events').get().n
+  assert.ok(count > 0 && count < lines.length)
+  await call('receiver.update', id, { name: 'edited', enabled: false })
+  assert.equal((await first).added, count)
+  assert.deepEqual(await first, await concurrent)
+  assert.equal(
+    (await call('receiver.cursors', id))[0].byte_offset,
+    Buffer.byteLength(lines.slice(0, count).join('')),
+  )
+  assert.deepEqual(await pull(), { added: lines.length - count, duplicates: 0, errors: 0, invalid: 0 })
+})

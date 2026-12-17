@@ -10,12 +10,16 @@ try {
 } catch {} // Local preview also works with storage disabled.
 </script>
 <title>OkLoop · 个人工作台</title>
+<style>
+html{background:#090a10}html[data-theme=light]{background:#f7f8fc}
+body{visibility:hidden}
+</style>
 <link rel="stylesheet" href="workbench.css">
 </head>
 <body>
 <header><div class="wrap flex">
 <div class="brand flex">
-<svg viewBox="0 0 48 36" style="stroke-width:5.4" aria-hidden="true">
+<svg width="41" height="38" fill="none" viewBox="0 0 48 36" style="stroke-width:5.4" aria-hidden="true">
 <defs><linearGradient id="brand" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ff6c4c"/><stop offset="1" stop-color="#ffc08d"/></linearGradient></defs>
 <path stroke="url(#brand)" d="M21 12C13 2 3 9 3 19C3 29 14 33 22 21L28 12C35 2 45 7 45 17C45 27 35 34 26 24"/>
 </svg>OkLoop</div>
@@ -25,8 +29,8 @@ try {
 <main class="wrap">
 <div class="toolbar flex">
 <h1>运行总览</h1>
-<span class="status">模拟运行中</span>
-<div class="viewPicker push">
+<span class="status"></span>
+<div class="viewPicker">
 <button id="view" aria-expanded="false" aria-controls="loopMenu"><span></span><i data-i="down"></i></button>
 <div id="loopMenu" role="group" aria-label="选择展示的 Loop" hidden>
 <div class="flex">展示 Loop<button id="selectAll" class="push">全选</button></div>
@@ -76,7 +80,7 @@ try {
 <output role="alert"></output>
 <div class="actions"><button class="tool primary">保存设置</button><button type="button" class="tool">取消</button></div>
 </form></dialog>
-<dialog id="admin" aria-label="工作台管理"><div class="drawerTop flex"><h2></h2><button aria-label="关闭管理">✕</button></div><output role="alert"></output><section></section></dialog>
+<dialog id="admin" aria-label="工作台管理"><div class="drawerTop flex"><button id="adminBack" aria-label="返回上一页" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>返回</button><h2></h2><button aria-label="关闭管理">✕</button></div><output role="alert"></output><section></section></dialog>
 <script src="../shared/model.js"></script>
 <script src="management.js"></script>
 <script src="console.js"></script>

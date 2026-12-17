@@ -81,3 +81,75 @@ test('shared Skill serializes competing patches and preserves human changes and 
   )
   assert.match(fs.readFileSync(file, 'utf8'), /manual/)
 })
+
+test('startup reconciles interrupted approval and rollback without overwriting manual edits', async (t) => {
+  const { skill, push, loop, call, sql, agents, core } = await flow(t, program)
+  push('topic-1')
+  await call('flow.evolve', loop.id)
+  push('topic-2')
+  const { patch } = await call('flow.evolve', loop.id)
+  const file = skill.root + '/references/okloop.md'
+  const proposal = await call('evolution.detail', patch)
+  core.stop()
+  function recover() {
+    sql.prepare("UPDATE patches SET status='writing' WHERE id=?").run(patch)
+    const instance = require('../src/server/core').core(sql, agents)
+    instance.stop()
+    return sql.prepare('SELECT status FROM patches WHERE id=?').get(patch).status
+  }
+  const lesson = () => sql.prepare('SELECT state FROM lessons').get().state
+  assert.equal(recover(), 'pending')
+  assert.equal(lesson(), 'verified')
+  fs.mkdirSync(skill.root + '/references', { recursive: true })
+  fs.writeFileSync(file, 'manual')
+  assert.equal(recover(), 'pending')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'manual')
+  fs.writeFileSync(file, proposal.after_text)
+  assert.equal(recover(), 'applied')
+  assert.equal(lesson(), 'applied')
+  assert.equal(recover(), 'applied')
+  fs.unlinkSync(file)
+  assert.equal(recover(), 'rolled_back')
+  assert.equal(lesson(), 'candidate')
+})
+
+test('interruption after file replacement recovers approval and rollback exactly once', async (t) => {
+  const { skill, push, loop, call, sql, agents, core } = await flow(t, program)
+  const file = skill.root + '/references/okloop.md'
+  fs.mkdirSync(skill.root + '/references', { recursive: true })
+  fs.writeFileSync(file, 'original\n')
+  push('topic-1')
+  await call('flow.evolve', loop.id)
+  push('topic-2')
+  const { patch } = await call('flow.evolve', loop.id)
+  const after = (await call('evolution.detail', patch)).after_text
+  let service = core
+  const restart = () => {
+    service.stop()
+    service = require('../src/server/core').core(sql, agents)
+  }
+  for (const [action, expected, contents] of [
+    ['approve', 'applied', after],
+    ['rollback', 'rolled_back', 'original\n'],
+  ]) {
+    sql.exec(
+      "CREATE TRIGGER interrupt BEFORE UPDATE ON patches WHEN OLD.status='writing' BEGIN SELECT RAISE(ABORT,'crash'); END",
+    )
+    await assert.rejects(service.command({ action: 'evolution.' + action, id: patch }), /crash/)
+    sql.exec('DROP TRIGGER interrupt')
+    const row = sql.prepare('SELECT status,detail FROM patches').get()
+    assert.equal(row.status, 'writing')
+    assert.equal(JSON.parse(row.detail).rollback, action === 'rollback')
+    assert.equal(fs.readFileSync(file, 'utf8'), contents)
+    restart()
+    restart()
+    assert.equal(sql.prepare('SELECT status FROM patches').get().status, expected)
+    assert.equal(
+      sql.prepare('SELECT count(*) n FROM audit_log WHERE action=? AND target_id=?').get(expected, patch)
+        .n,
+      1,
+    )
+    assert.equal(fs.readFileSync(file, 'utf8'), contents)
+  }
+  service.stop()
+})

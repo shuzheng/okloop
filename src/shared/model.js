@@ -309,9 +309,9 @@ const OkModel = (() => {
     const catalog = [
       ['企信消息', 'chat', blue, 1248, 5, 'qixin', '消息归档'],
       ['电脑事件', 'monitor', mint, 865, 10, 'computer', '应用与终端记录'],
-      ['浏览记录', 'globe', '#88a2ff', 642, 10, 'browser', '浏览器活动'],
+      ['浏览器事件', 'globe', '#88a2ff', 642, 10, 'browser', '浏览器活动'],
       ['GitLab 动态', 'git', hot, 186, 15, 'gitlab', '提交与合并请求'],
-      ['Agent 对话', 'terminal', '#c69afa', 324, 5, 'agent', '本机会话记录'],
+      ['Agent会话', 'terminal', '#c69afa', 324, 5, 'agent', '本机会话记录'],
       ['流水线', 'activity', mint, 510, 5, 'pipeline', '构建与测试结果'],
       ['缺陷工单', 'checkBox', amber, 285, 10, 'tickets', '缺陷与处理进展'],
       ['服务告警', 'error', red, 112, 5, 'alerts', '服务运行告警'],

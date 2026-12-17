@@ -19,6 +19,7 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
     page(
       '定时任务',
       '<p>本机服务运行期间按计划执行。新任务默认暂停，启用后可能产生 Agent 费用。演示流程中的任务不会自动导入。</p>',
+      list,
     )
     const bar = tools()
     button('新建定时任务', () => edit({}), 'primary', bar)
@@ -169,7 +170,7 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
     const before = version()
     const rows = await jobs('runs', j.id)
     if (before !== version()) return
-    page(j.name + ' · 最近运行', '<p>最近 50 次，含重试和跳过记录。</p>')
+    page(j.name + ' · 最近运行', '<p>最近 50 次，含重试和跳过记录。</p>', () => history(j), history)
     const bar = tools()
     button('返回列表', list, '', bar)
     button('刷新', () => history(j), '', bar)

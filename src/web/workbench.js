@@ -22,6 +22,10 @@ const paths = {
   chat: 'M19 12.5a8 7 0 1 0-14 2L4 19l4-2q1 .6 3 .6M22 16a5 4.5 0 1 0-2 3.6l2 1.4-.7-3zM8 10h.2m3.8 0h.2',
   monitor: 'M4 4h16q2 0 2 2v10H2V6q0-2 2-2M8 20h8m-4 0v-4',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22 21 12 12 2',
+  robot:
+    'M12 3v4m-1-4h2M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M1 12v4m22-4v4M8 12v2m8-2v2m-6 3h4',
+  codex: 'M8 4h8a6 6 0 0 1 6 6v4a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6v-4a6 6 0 0 1 6-6M7 9l3 3-3 3m6 0h4',
+  claude: 'M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8M3 8l18 8M8 21l8-18',
   terminal: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M7 9l3 3-3 3m6 0h4',
   checkBox: 'M20 12v7q0 2-2 2H5q-2 0-2-2V6q0-2 2-2h10M8 11l4 4 9-10',
   scan: 'M3 8V4h5m8 0h5v4m0 8v4h-5m-8 0H3v-4M6 12h12M9 9h6m-6 6h6',
@@ -42,6 +46,77 @@ function icon(k) {
     return '<svg viewBox="0 0 24 24" style="stroke:none"><path fill="#ff7546" d="M2 13 5 3l3 7h8l3-7 3 10-1 3-9 7-9-7Z"/><path fill="#ffac53" d="M2 13l6-3 4 13-9-7zm20 0-6-3-4 13 9-7z"/><path fill="#ff512e" d="M8 10h8l-4 13z"/></svg>'
   return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + paths[k] + '"/></svg>'
 }
+const sourceIcons = {
+  chat: '企信消息',
+  monitor: '电脑事件',
+  globe: '浏览器事件',
+  git: 'GitLab 动态',
+  terminal: 'Agent会话',
+  activity: '流水线',
+  checkBox: '缺陷工单',
+  error: '服务告警',
+  branch: '代码评审',
+  mail: '工作邮件',
+  send: '发布记录',
+  book: '技术文档',
+  file: '文件',
+  split: '需求变更',
+  db: '数据库',
+  clock: '定时任务',
+}
+function sourceLabel(s) {
+  if (s.icon === 'globe' && ['浏览记录', '浏览器记录'].includes(s.name)) return sourceIcons.globe
+  if (s.icon === 'terminal' && s.name === 'Agent 对话') return sourceIcons.terminal
+  return s.name
+}
+function sourceGlyph(key) {
+  if (key === 'terminal') return icon('robot')
+  return icon(Object.hasOwn(sourceIcons, key) ? key : 'db')
+}
+function sourceIconPicker(select) {
+  // Keep the original field for form serialization in both local and demo modes.
+  const picker = document.createElement('details')
+  picker.className = 'sourcePicker'
+  const summary = document.createElement('summary')
+  const grid = document.createElement('div')
+  picker.append(summary, grid)
+  select.hidden = true
+  select.after(picker)
+  const update = () => {
+    const current = select.value
+    summary.innerHTML = sourceGlyph(current) + sourceIcons[current] + icon('down')
+    summary.setAttribute('aria-label', '图标 · ' + sourceIcons[current])
+    for (const button of grid.children)
+      button.setAttribute('aria-pressed', button.dataset.icon === current)
+  }
+  for (const [key, name] of Object.entries(sourceIcons)) {
+    if (!Array.from(select.options).some((option) => option.value === key)) continue
+    const option = document.createElement('button')
+    option.type = 'button'
+    option.dataset.icon = key
+    option.innerHTML = sourceGlyph(key) + name
+    option.onclick = () => {
+      select.value = key
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      picker.open = false
+      summary.focus()
+    }
+    grid.append(option)
+  }
+  select.addEventListener('change', update)
+  picker.onkeydown = (e) => {
+    if (e.key === 'Escape' && picker.open) {
+      e.preventDefault()
+      picker.open = false
+      summary.focus()
+    }
+  }
+  update()
+}
+document.addEventListener('pointerdown', (e) => {
+  const picker = document.querySelector('.sourcePicker[open]')
+  if (picker && !picker.contains(e.target)) picker.open = false
+})
 all('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
 const hot = '#ff976e',
   iris = '#b499ff',
@@ -50,6 +125,7 @@ const hot = '#ff976e',
   amber = '#ffc273',
   red = '#ff8084'
 async function boot() {
+  mountEffects()
   const preview = await OkAdmin.init(),
     esc = OkAdmin.esc
   const connected = location.protocol !== 'file:'
@@ -75,7 +151,7 @@ async function boot() {
     ? {
         sources: initial.sources.map((s, i) => ({
           ...s,
-          icon: Object.hasOwn(paths, s.icon) ? s.icon : 'db',
+          icon: Object.hasOwn(sourceIcons, s.icon) || Object.hasOwn(paths, s.icon) ? s.icon : 'db',
           count: s.total,
           color: [hot, blue, iris, mint, amber][i % 5],
         })),
@@ -138,8 +214,8 @@ async function boot() {
     }
   }
   const catalog = state.sources.map((s) => [
-    esc(s.name),
-    s.icon,
+    esc(sourceLabel(s)),
+    s.icon === 'terminal' ? 'robot' : s.icon,
     s.color || blue,
     s.count,
     s.minutes,
@@ -188,22 +264,27 @@ async function boot() {
     ['tasks', 'checkBox', '任务中心'],
     ['skills', 'book', '个人 Skill'],
   ]
-  $('nav').innerHTML = nav
-    .map(
-      ([key, i, n]) =>
-        '<button class="navItem ' +
-        (key === 'home' ? 'active' : '') +
-        '" ' +
-        (key === 'home' ? 'data-open' : 'data-admin') +
-        '="' +
-        key +
-        '">' +
-        icon(i) +
-        n +
-        '</button>',
-    )
-    .join('')
+  const [home, ...panels] = nav
+  $('nav').innerHTML =
+    '<button class="navItem active" aria-current="page" data-open="home" title="回到工作台顶部">' +
+    icon(home[1]) +
+    home[2] +
+    '</button>' +
+    '<div class="panelTools" role="group" aria-label="管理面板">' +
+    '<span class="panelLabel" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path class="scanLine" d="M15 5v14"/><path d="M18 8h.1m-.1 4h.1m-.1 4h.1"/></svg>管理</span>' +
+    panels
+      .map(
+        ([key, i, n]) => '<button class="navItem" data-admin="' + key + '">' + icon(i) + n + '</button>',
+      )
+      .join('') +
+    '</div>'
   mountAgents()
+  if (connected) $('#agentsBtn').insertAdjacentHTML('afterbegin', icon('robot'))
+  for (const button of all('.panelTools button')) {
+    button.setAttribute('aria-haspopup', 'dialog')
+    button.setAttribute('aria-controls', 'admin')
+    button.title = '打开右侧面板 · ' + button.textContent
+  }
   if (connected) {
     $('.toolbar h1').innerHTML =
       '<button id="monitorBar" aria-label="运行总览 · 监控与工具" title="运行监控、Playground、异常记录和模式切换">运行总览' +
@@ -303,13 +384,14 @@ async function boot() {
     const all = (key) => [...root.querySelectorAll(key)]
     all('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
     const sources = config.ids.map((i) => catalog[i])
-    const name = config.name + ' Loop'
+    const name = config.name
     const stage = $('#stage'),
       inputs = $('#inputs')
     stage.setAttribute('aria-label', name + ' 数据流')
     $('.tile').setAttribute('aria-label', name + ' 运行记录')
     $('#core').setAttribute('aria-label', '查看' + name)
-    $('#loopInfo strong').innerHTML = '<span>' + config.name + '</span> Loop' + icon('down')
+    $('#loopInfo strong').innerHTML = '<span>' + config.name + '</span>' + icon('down')
+    $('#loopInfo').title = state.loops[index].name
     $('#skill b').textContent = config.skillRecord.name
     // Keep source indices stable for tasks, counters and animation packets.
     const saved = { order: config.sourceIds, pins: config.pins }
@@ -1069,18 +1151,38 @@ async function boot() {
       refreshLog()
     }
     selectFilter(-1)
+    const counterFrames = new WeakMap()
     function flip(el, value) {
+      const target = Number(value)
       const str = fmt(value)
-      if (el.textContent === str) return
-      const animate = el.textContent && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!Number.isFinite(target) || el.textContent === str) return
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const current = Number((el.textContent || '').replace(/,/g, ''))
+      const animate = !reduced && Number.isFinite(current) && el.textContent !== ''
+      const frame = counterFrames.get(el)
+      if (frame) cancelAnimationFrame(frame)
       el.classList.add('flipValue')
       el.dataset.previous = el.textContent
-      el.textContent = str
-      if (!animate) return
-      el.style.setProperty('--duration', Math.max(170, 420 / rate) + 'ms')
+      if (!animate) {
+        el.textContent = str
+        return
+      }
+      const start = performance.now(),
+        distance = Math.abs(target - current),
+        duration = Math.max(320, Math.min(1200, 420 + distance * 18)) / rate
+      el.style.setProperty('--duration', Math.max(170, duration) + 'ms')
       el.classList.remove('turning')
       void el.offsetWidth
       el.classList.add('turning')
+      const tick = (now) => {
+        const progress = Math.min(1, (now - start) / duration),
+          eased = 1 - Math.pow(1 - progress, 3),
+          next = Math.round(current + (target - current) * eased)
+        el.textContent = fmt(next)
+        if (progress < 1) counterFrames.set(el, requestAnimationFrame(tick))
+        else counterFrames.delete(el)
+      }
+      counterFrames.set(el, requestAnimationFrame(tick))
     }
     function phaseState(i) {
       return work[i] ? '忙 · ' + fmt(work[i]) + [' 条', ' 项', ' 条'][i] : '闲'
@@ -1088,7 +1190,15 @@ async function boot() {
     function updateQueue() {
       const ids = [...group(true), ...group(false)],
         bars = $('#bars')
-      flip($('#queued'), total() - analyzed())
+      const queued = total() - analyzed()
+      flip($('#queued'), queued)
+      if (!queued) {
+        if (bars.dataset.order !== 'clear') {
+          bars.dataset.order = 'clear'
+          bars.innerHTML = '<div class="queueClear">' + icon('done') + '暂无积压</div>'
+        }
+        return
+      }
       if (bars.dataset.order !== ids.join()) {
         bars.dataset.order = ids.join()
         bars.innerHTML = ids
@@ -1270,7 +1380,11 @@ async function boot() {
         const busy = work.findIndex(Boolean)
         $('#roundNo').textContent = '已分析 ' + fmt(round) + ' 轮'
         $('#roundState').textContent =
-          busy >= 0 ? phases[busy][0] + '中' : snapshot.enabled ? '调度中' : '手动'
+          busy >= 0
+            ? phases[busy][0] + '中'
+            : snapshot.enabled && snapshot.scheduled !== false
+              ? '调度中'
+              : '仅手动'
         $('#roundNext').textContent = ''
         return
       }
@@ -1560,7 +1674,7 @@ async function boot() {
                 (index === i ? 'selected' : '') +
                 '>' +
                 c.name +
-                ' Loop</option>',
+                '</option>',
             )
             .join('') +
           '</select></div>' +
@@ -1933,10 +2047,73 @@ async function boot() {
     $('#inbox b').hidden = !count
   }
   updateInbox()
+  let sourceCount = initial?.sources.length || 0,
+    eventCount = initial?.events || 0
+  let refreshSetupCounts
   if (!controllers.length) {
     $('.viewPicker').style.display = 'none'
-    workspace.innerHTML = '<button class="tool primary" data-admin="loops">创建 Loop</button>'
-    $('#run').disabled = true
+    $('#run').disabled = $('#pause').disabled = true
+    if (live) {
+      workspace.innerHTML = `<section class="setupGuide" aria-label="本机配置指引">
+        <div class="setupHeading"><div class="setupMeter"><b>0 / 4</b></div>
+          <div><small>本机监控 · 初始配置</small><h2>创建你的第一个 Loop</h2>
+          <p>点击下方步骤完成配置。创建 Loop 后，这里会显示实时数据流。</p></div>
+        </div>
+        <div class="setupSteps"></div>
+        <p class="setupSummary" role="status"></p>
+      </section>`
+      const steps = [
+        ['agents', 'robot', '本机 Agent', '选择已登录的 Codex 或 Claude Code。'],
+        ['skills', 'book', '个人 Skill', '关联已有 SKILL.md，或新建技能目录。'],
+        ['sources', 'db', '数据源', '读取 JSONL 文件或接收 HTTP 推送。'],
+        ['loops', 'activity', '创建 Loop', '绑定前三项，配置分析、执行和进化。'],
+      ]
+      for (const [key, glyph, title, hint] of steps) {
+        const step = document.createElement('button')
+        if (key === 'agents') step.onclick = () => $('#agentsBtn').click()
+        else step.dataset.admin = key
+        step.setAttribute('aria-haspopup', 'dialog')
+        step.innerHTML =
+          '<span class="setupIcon">' +
+          icon(glyph) +
+          '</span><strong>' +
+          title +
+          icon('upRight') +
+          '</strong><span>' +
+          hint +
+          '</span><small>待配置</small>'
+        $('.setupSteps').append(step)
+      }
+      let revision = 0
+      const refreshSetup = async () => {
+        const current = ++revision
+        try {
+          const [agents, skills] = await monitor.setupCounts()
+          if (current !== revision) return
+          const counts = [agents, skills, sourceCount, 0]
+          const done = counts.filter(Boolean).length
+          $('.setupMeter b').textContent = done + ' / 4'
+          $('.setupMeter').style.setProperty('--done', done * 25 + '%')
+          const next = counts.indexOf(0)
+          all('.setupSteps button').forEach((button, i) => {
+            button.classList.toggle('ready', counts[i] > 0)
+            button.classList.toggle('next', i === next)
+            button.querySelector('small').textContent = counts[i]
+              ? '已配置 · ' + counts[i]
+              : i === next
+                ? '下一步'
+                : '待配置'
+          })
+          $('.setupSummary').textContent = sourceCount
+            ? '已入库 ' + eventCount + ' 条事件 · 创建 Loop 后即可开始分析'
+            : '已有采集脚本？直接接入落盘文件，无需重复配置定时任务。'
+        } catch {
+          $('.setupSummary').textContent = '暂时无法读取配置进度，请检查本机连接。'
+        }
+      }
+      refreshSetupCounts = refreshSetup
+      refreshSetup()
+    } else workspace.innerHTML = '<button class="tool primary" data-admin="loops">创建 Loop</button>'
   }
   window.addEventListener('okloop-detail', (e) => {
     if (drawer.open) drawer.close()
@@ -2026,7 +2203,7 @@ async function boot() {
           i +
           '"><h3>' +
           configs[i].name +
-          ' Loop ' +
+          ' ' +
           badge(items.length + ' 项', amber) +
           '</h3>' +
           items.join('') +
@@ -2060,7 +2237,7 @@ async function boot() {
     const { id, owner } = current(),
       controller = controllers[owner]
     $('.drawerTop .mono').textContent =
-      (id === 'out2' ? '全部' : configs[owner]?.name) + ' Loop / 模拟数据'
+      (id === 'out2' ? '全部 Loop' : state.loops[owner]?.name) + ' / 模拟数据'
     detail.innerHTML = id === 'out2' ? approvalView() : controller.view(id)
     if (id === 'db') {
       controller.directory()
@@ -2091,9 +2268,23 @@ async function boot() {
       document.body.style.overflow = ''
     }
   })
-  drawer.addEventListener('click', (e) => {
-    if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close()
-  })
+  for (const panel of all('dialog')) {
+    const outside = (e) => {
+      const r = panel.getBoundingClientRect()
+      return (
+        e.target === panel &&
+        (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom)
+      )
+    }
+    let startedOutside = false
+    panel.addEventListener('pointerdown', (e) => {
+      startedOutside = outside(e)
+    })
+    panel.addEventListener('click', (e) => {
+      if (startedOutside && outside(e)) panel.close()
+      startedOutside = false
+    })
+  }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button')
     if (!b) return
@@ -2120,7 +2311,9 @@ async function boot() {
         : '本机实时'
       : val
         ? '模拟已暂停'
-        : '模拟运行中'
+        : connected
+          ? '模拟运行中（点击左侧进入真实环境）'
+          : '模拟运行中'
     $('#pause').innerHTML = icon(val ? 'play' : 'pause') + '<span>' + (val ? '继续' : '暂停') + '</span>'
     $('#pause').setAttribute('aria-label', (val ? '继续' : '暂停') + (live ? '动画' : ''))
     $('#pause').title = live ? '仅控制动画，后台调度保持运行' : ''
@@ -2163,6 +2356,11 @@ async function boot() {
         if (!document.querySelector('dialog[open]')) location.reload()
         return
       }
+      if (refreshSetupCounts && (sourceCount !== next.sources.length || eventCount !== next.events)) {
+        sourceCount = next.sources.length
+        eventCount = next.events
+        refreshSetupCounts()
+      }
       next.loops.forEach((row, i) => controllers[i].sync(row))
       $('.status').textContent = paused ? '动画已暂停' : '本机实时'
     } catch (e) {
@@ -2175,6 +2373,7 @@ async function boot() {
     setInterval(refreshMonitor, 2500)
     document.addEventListener('visibilitychange', refreshMonitor)
     $('#admin').addEventListener('close', refreshMonitor)
+    if (refreshSetupCounts) $('#admin').addEventListener('close', refreshSetupCounts)
   }
   if (connected && !live) {
     const publishLive = () =>
@@ -2209,3 +2408,97 @@ boot().catch((e) => {
   console.error(e)
   $('#workspace').textContent = e.message
 })
+
+// Transient input feedback stays separate from the data-driven flow canvas.
+function mountEffects() {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const colors = ['var(--mint)', 'var(--iris)', 'var(--hot)']
+  const active = new Set()
+  function spark(host, x, y, color, size, dx, dy, duration, ring = false) {
+    if (active.size >= 60) return
+    const el = document.createElement('i')
+    el.className = ring ? 'feedback ring' : 'feedback'
+    el.setAttribute('aria-hidden', 'true')
+    Object.assign(el.style, {
+      left: x - size / 2 + 'px',
+      top: y - size / 2 + 'px',
+      width: size + 'px',
+      height: size + 'px',
+      color,
+    })
+    host.append(el)
+    const animation = el.animate(
+      [
+        { opacity: 0.95, transform: ring ? 'scale(.12)' : 'scale(1)' },
+        { opacity: 0, transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (ring ? 1 : 0.1) + ')' },
+      ],
+      { duration, easing: 'cubic-bezier(.18,.62,.32,1)' },
+    )
+    active.add(animation)
+    animation.onfinish = animation.oncancel = () => {
+      active.delete(animation)
+      el.remove()
+    }
+  }
+  reduced.addEventListener('change', () => {
+    if (reduced.matches) for (const animation of active) animation.cancel()
+  })
+  let last = 0,
+    hue = 0
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      if (reduced.matches || e.pointerType !== 'mouse' || e.timeStamp - last < 18) return
+      last = e.timeStamp
+      spark(
+        e.target.closest('dialog') || document.body,
+        e.clientX,
+        e.clientY,
+        colors[Math.floor(hue++ / 5) % 3],
+        4,
+        0,
+        5,
+        290,
+      )
+    },
+    { passive: true },
+  )
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (reduced.matches || e.button !== 0 || !e.isPrimary) return
+      const host = e.target.closest('dialog') || document.body
+      const x = e.clientX,
+        y = e.clientY
+      spark(host, x, y, colors[2], 86, 0, 0, 480, true)
+      spark(host, x, y, colors[0], 52, 0, 0, 340, true)
+      for (let i = 0; i < 12; i++) {
+        const angle = (Math.PI * i) / 6 + Math.random() * 0.25
+        const distance = 22 + Math.random() * 35
+        spark(
+          host,
+          x,
+          y,
+          colors[i % 3],
+          2 + Math.random() * 3,
+          Math.cos(angle) * distance,
+          Math.sin(angle) * distance,
+          360 + Math.random() * 240,
+        )
+      }
+    },
+    { capture: true, passive: true },
+  )
+  const section = document.querySelector('#admin section')
+  const observer = new MutationObserver(() => {
+    if (reduced.matches || !section.closest('dialog[open]')) return
+    section.animate(
+      [
+        { opacity: 0.35, translate: '10px 0' },
+        { opacity: 1, translate: '0 0' },
+      ],
+      { duration: 210, easing: 'ease-out' },
+    )
+  })
+  observer.observe(document.querySelector('#admin h2'), { childList: true })
+}

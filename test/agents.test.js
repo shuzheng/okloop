@@ -110,3 +110,29 @@ test('resume stored native sessions and explicitly rebuild after a missing sessi
     assert.doesNotMatch(recovered.output, /missing/)
   }
 })
+
+test('discovery saves both native agents without launching, duplicating or replacing user edits', (t) => {
+  const { home, cmd } = setup(t)
+  const old = process.env.PATH
+  try {
+    process.env.PATH = home
+    for (const bin of ['claude', 'codex'])
+      fs.writeFileSync(home + '/' + bin, '#!/bin/sh\necho unexpected > "' + home + '/launched"\n', {
+        mode: 0o700,
+      })
+    const found = cmd({ action: 'discover' })
+    assert.deepEqual(
+      found.map((a) => a.type),
+      ['codex', 'claude'],
+    )
+    const updated = cmd({
+      action: 'update',
+      id: found[0].id,
+      data: { name: 'custom name', timeoutMs: 300000 },
+    })
+    assert.deepEqual(cmd({ action: 'discover' }), [updated, found[1]])
+    assert.equal(fs.existsSync(home + '/launched'), false)
+  } finally {
+    process.env.PATH = old
+  }
+})

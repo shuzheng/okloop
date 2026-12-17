@@ -56,3 +56,23 @@ test('automatic, approval, same-session follow-up, edit, rejection, retry, cance
   assert.equal((await run()).skipped, true)
   recovery.stop()
 })
+
+test('a lost task claim writes no log and never invokes the executor', async (t) => {
+  const { loop, call, push, sql } = await flow(
+    t,
+    `
+    reply({decisions:[{action:'CREATE',key:'ticket',eventIds:[p.events[0].id],content:'test',reason:'test',confirm:false}]})
+  `,
+  )
+  push('test', 1)
+  await call('flow.analyze', loop.id)
+  await call('flow.update', loop.id, { trustExecutor: true })
+  sql.exec(
+    "CREATE TRIGGER lost BEFORE UPDATE OF status ON tasks WHEN NEW.status='running' BEGIN SELECT RAISE(IGNORE); END",
+  )
+  const before = sql.prepare('SELECT count(*) n FROM agent_runs').get().n
+  assert.deepEqual((await call('flow.execute', loop.id)).results, [])
+  assert.equal(sql.prepare('SELECT count(*) n FROM agent_runs').get().n, before)
+  assert.equal(sql.prepare('SELECT count(*) n FROM task_logs').get().n, 0)
+  assert.equal(sql.prepare('SELECT status FROM tasks').get().status, 'pending')
+})

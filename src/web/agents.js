@@ -1,7 +1,7 @@
 'use strict'
 function mountAgents() {
   if (location.protocol === 'file:') return
-  const nav = document.querySelector('header nav')
+  const nav = document.querySelector('header .panelTools')
   const open = document.createElement('button')
   open.className = 'navItem'
   open.id = 'agentsBtn'
@@ -23,10 +23,10 @@ function mountAgents() {
     if (!res.ok) throw Error(value.error)
     return value
   }
-  function page(title, html) {
+  function page(title, html = '', render, key) {
     version++
     error.textContent = ''
-    dialog.querySelector('h2').textContent = title
+    OkAdmin.navigate(title, render, key)
     body.innerHTML = html
     if (!dialog.open) dialog.showModal()
     dialog.scrollTop = 0
@@ -61,18 +61,23 @@ function mountAgents() {
     body.append(el)
     return el
   }
-  async function list() {
+  async function list(rescan = false) {
     const before = version
-    const [agents, found] = await Promise.all([api('list'), api('detect')])
+    const agents = await api(rescan ? 'discover' : 'list')
     if (before !== version) return
-    page('本机 Agent', '<p>测试会真实调用本机程序，可能产生费用。演示 Loop 不会自动执行这些配置。</p>')
+    page(
+      '本机 Agent',
+      '<p>测试会真实调用本机程序，可能产生费用。演示 Loop 不会自动执行这些配置。</p>',
+      list,
+    )
     const bar = tools()
     button('添加 Agent', () => edit({}), 'primary', bar)
-    button('重新检测', list, '', bar)
+    button('重新检测', () => list(true), '', bar)
     for (const a of agents) {
       const el = document.createElement('article')
       el.innerHTML =
-        '<strong>' +
+        '<strong class="agentTitle">' +
+        icon(a.type === 'custom' ? 'terminal' : a.type) +
         esc(a.name) +
         '</strong><small>' +
         esc(a.type) +
@@ -85,9 +90,10 @@ function mountAgents() {
         ' ms · 并发 ' +
         a.concurrency +
         '</p><div class="adminTools"></div>'
+      el.querySelector('.agentTitle').dataset.kind = a.type
       body.append(el)
       const actions = el.lastChild
-      button('测试与历史', () => test(a), 'primary', actions)
+      button('测试', () => test(a), '', actions)
       button('编辑', () => edit(a), '', actions)
       button(
         '删除',
@@ -101,13 +107,11 @@ function mountAgents() {
         actions,
       )
     }
-    const hint = document.createElement('p')
-    hint.textContent = found.length
-      ? '已检测到 · ' + found.map((a) => a.name).join('、')
-      : 'PATH 中未检测到 Codex 或 Claude Code，可手动填写绝对路径。'
-    body.append(hint)
-    for (const a of found)
-      if (!agents.some((x) => x.command === a.command)) button('配置 ' + a.name, () => edit(a))
+    if (!agents.length)
+      body.insertAdjacentHTML(
+        'beforeend',
+        '<p>未检测到 Codex 或 Claude Code，可手动添加或安装后重新检测。</p>',
+      )
   }
   function edit(a) {
     const input = (k, label, value = '', type = 'text') =>
@@ -162,6 +166,8 @@ function mountAgents() {
           ? '<label><input type="checkbox" name="rebuild">从最近 10 轮成功记录重建</label>'
           : '') +
         '<div class="adminTools"><button class="tool primary">执行测试</button></div></form><p>最近运行</p>',
+      () => test(a, sessionId),
+      test,
     )
     const form = body.querySelector('form')
     button('返回列表', list, '', form.lastChild)
@@ -205,7 +211,7 @@ function mountAgents() {
       if (r.status === 'running') button('中断', () => api('cancel', id), 'danger', bar)
       if (r.status === 'succeeded' || r.mode !== 'new')
         button('继续会话', () => test(a, r.sessionId), 'primary', bar)
-      button('测试与历史', () => test(a), '', bar)
+      button('测试', () => test(a), '', bar)
       button('返回列表', list, '', bar)
       if (r.status !== 'running') break
       await new Promise((resolve) => setTimeout(resolve, 800))

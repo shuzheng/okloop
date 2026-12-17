@@ -2,7 +2,7 @@
 
 **把每天散落的工作记录，变成有依据、能审批、可追踪的 AI 任务。**
 
-[English](README_en.md) · [快速入门](#快速入门) · [CLI 手册](docs/CLI.md) · [设计文档](docs/DESIGN.md) · [开发计划](docs/ROADMAP.md) · [更新日志](docs/CHANGELOG.md)
+[English](README_en.md) · [快速入门](#快速入门) · [接入真实数据](docs/SETUP.md) · [CLI 手册](docs/CLI.md) · [设计文档](docs/DESIGN.md) · [开发计划](docs/ROADMAP.md) · [更新日志](docs/CHANGELOG.md)
 
 [![npm](https://img.shields.io/npm/v/@shuzheng/okloop.svg)](https://www.npmjs.com/package/@shuzheng/okloop)
 ![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13.0-43853d)
