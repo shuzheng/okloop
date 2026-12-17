@@ -1,0 +1,56 @@
+{
+  "env": {
+    "platform": "darwin",
+    "node": "v24.18.0",
+    "cwd": "/Users/zhangshuzheng/git/github/okloop"
+  },
+  "budgets": {
+    "soakMs": 90000,
+    "unitTestMs": 30000,
+    "packMs": 60000,
+    "ingestMs": 15000
+  },
+  "measured": {
+    "unitTestMs": 5893,
+    "packMs": 526,
+    "ingestMs": 99,
+    "soakMs": 91596
+  },
+  "checks": [
+    {
+      "name": "migration-upgrade-and-rollback",
+      "ok": true,
+      "detail": "preview upgrade to 10; incompatible/broken roll back"
+    },
+    {
+      "name": "unit-tests",
+      "ok": true,
+      "detail": "5893ms"
+    },
+    {
+      "name": "pack-install",
+      "ok": true,
+      "detail": "shuzheng-okloop-1.0.0.tgz in 526ms"
+    },
+    {
+      "name": "ingest-1000",
+      "ok": true,
+      "detail": "1000 events in 99ms"
+    },
+    {
+      "name": "continuous-soak",
+      "ok": true,
+      "detail": "91596ms, heartbeats=45, jobs=45"
+    },
+    {
+      "name": "backup-restore",
+      "ok": true,
+      "detail": "home copy restore kept settings, source and events"
+    },
+    {
+      "name": "fresh-install-uninstall",
+      "ok": true,
+      "detail": "shuzheng-okloop-1.0.0.tgz"
+    }
+  ]
+}

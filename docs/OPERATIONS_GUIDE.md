@@ -116,7 +116,8 @@ sqlite3 -header -column ~/.okloop/data.db "select * from events order by rowid d
 ```bash
 npm test
 npm pack --dry-run
+npm run test:release
 npm view @shuzheng/okloop version
 ```
 
-发布前确认 README、英文文档、CLI 帮助、登录流程和全新用户的全局安装流程。
+发布前确认 README、英文文档、CLI 帮助、登录流程和全新用户的全局安装流程。大库清理后如需回收磁盘，可在停止服务后对 `~/.okloop/data.db` 执行 `VACUUM`。

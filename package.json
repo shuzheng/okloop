@@ -1,6 +1,6 @@
 {
   "name": "@shuzheng/okloop",
-  "version": "0.10.2",
+  "version": "1.0.0",
   "description": "Local-first automation for AI coding agents. Collect events, review tasks and evolve personal skills from a browser or CLI.",
   "keywords": [
     "ai-agents",
@@ -35,6 +35,7 @@
     "README_en.md",
     "docs/CLI.md",
     "docs/SETUP.md",
+    "docs/OPERATIONS_GUIDE.md",
     "docs/DESIGN.md",
     "docs/CHANGELOG.md",
     "docs/ROADMAP.md",
@@ -49,6 +50,7 @@
     "start": "node bin/okloop.js start",
     "test": "node --test",
     "dev": "node bin/okloop.js start --foreground",
-    "test:pack": "node scripts/accept-pack.cjs"
+    "test:pack": "node scripts/accept-pack.cjs",
+    "test:release": "node scripts/accept-release.cjs"
   }
 }

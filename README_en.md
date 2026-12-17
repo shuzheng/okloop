@@ -31,7 +31,7 @@ okloop start
 
 Open the **`loginUrl`** printed by the command. The server listens on `127.0.0.1:3210` by default and continues running after you close the browser. Run `okloop start` again to retrieve the link. Keep it private because it contains an access token.
 
-> This guide covers the 0.10 series. Check your version with `npm list -g @shuzheng/okloop --depth=0`. If npm still serves the 0.1.0 demo, [run from source](#run-from-source). The dashboard and linked reference docs are currently in Chinese.
+> This guide covers the 1.0 series. Check your version with `npm list -g @shuzheng/okloop --depth=0`. If npm still serves an old demo build, [run from source](#run-from-source). The dashboard and linked reference docs are currently in Chinese.
 
 ### Explore the demo
 

@@ -31,7 +31,7 @@ okloop start
 
 打开启动结果中的 **`loginUrl`**。服务默认监听 `127.0.0.1:3210`，关闭浏览器后仍在后台运行。再次执行 `okloop start` 可以取回登录链接。链接包含本机访问凭证，请勿分享。
 
-> 本文介绍 0.10 系列功能。可以用 `npm list -g @shuzheng/okloop --depth=0` 查看已安装版本。如果 npm 上仍是 0.1.0 演示版，请使用下方的[源码运行方式](#从源码运行)。
+> 本文介绍 1.0 系列功能。可以用 `npm list -g @shuzheng/okloop --depth=0` 查看已安装版本。如果 npm 上仍是旧演示版，请使用下方的[源码运行方式](#从源码运行)。
 
 ### 先看演示
 
@@ -104,7 +104,8 @@ okloop start
 ```sh
 npm run dev       # 前台运行，Ctrl+C 停止
 npm test          # 自动化测试
-npm run test:pack # 打包并在隔离目录全局安装、验证 CLI
+npm run test:pack    # 打包并在隔离目录全局安装、验证 CLI
+npm run test:release # v1.0 发布验收：回归、soak、备份恢复与卸载
 ```
 
 需要在发布前体验全局命令时，可在仓库根目录执行 `npm install -g "$(npm pack --silent)"`，再运行 `okloop start`。这会更新本机同名的全局安装。
