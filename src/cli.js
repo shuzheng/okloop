@@ -176,16 +176,40 @@ async function main() {
     const info = await control(home, key, port === undefined ? undefined : Number(port), foreground)
     if (key === 'live') return output({ ok: true, simulation: true, data: info })
     if (key === 'status') {
-      const db = open(home)
-      const state = db.state()
-      db.close()
+      let data = []
+      let events = 0
+      let tasks = 0
+      if (info?.running) {
+        const send = await require('./server/runtime').serviceCall(home, 'core')
+        const overview = await send({ action: 'monitor.overview', data: {} })
+        events = overview.events
+        tasks = overview.tasks
+        data = overview.loops.map((loop) => {
+          const collected = loop.inputs.reduce((sum, source) => sum + source.total, 0)
+          const analyzed = loop.inputs.reduce((sum, source) => sum + source.consumed, 0)
+          return {
+            id: loop.id,
+            name: loop.name,
+            enabled: loop.enabled,
+            scheduled: loop.scheduled,
+            collected,
+            analyzed,
+            backlog: collected - analyzed,
+            completed: loop.statuses.succeeded || 0,
+            waiting: loop.statuses.waiting_hitl || 0,
+            failed: loop.statuses.failed || 0,
+            pending: (loop.statuses.pending || 0) + (loop.statuses.approved || 0),
+          }
+        })
+      }
       return output({
         ok: true,
         home,
         ...info,
-        revision: state.revision,
-        data: model.metrics(state),
-        simulation: true,
+        simulation: false,
+        events,
+        tasks,
+        data,
       })
     }
     return output({ ok: true, home, ...info })

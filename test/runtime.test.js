@@ -30,6 +30,10 @@ test('concurrent starts, port conflict, restart, crash recovery and stop', async
   const a = starts[0]
   assert.ok(starts.every((row) => row.pid === a.pid))
   assert.equal((await cli('status')).running, true)
+  const liveStatus = await cli('status')
+  assert.equal(liveStatus.simulation, false)
+  assert.ok(Array.isArray(liveStatus.data))
+  assert.equal(typeof liveStatus.events, 'number')
   await assert.rejects(other.cli('start', '--port', String(a.port)), /EADDRINUSE/)
   const b = await cli('restart')
   assert.notEqual(b.pid, a.pid)

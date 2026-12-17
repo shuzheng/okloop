@@ -1387,6 +1387,53 @@ button.sideRow:hover {
     display: none;
   }
 }
+.odometer {
+  display: inline-flex;
+  align-items: baseline;
+  height: 1.15em;
+  line-height: 1.15em;
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  vertical-align: baseline;
+}
+.odoDigit {
+  display: inline-block;
+  position: relative;
+  width: 0.62em;
+  height: 1.15em;
+  overflow: hidden;
+  text-align: center;
+}
+.odoStrip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+.odoStrip i {
+  display: block;
+  height: 1.15em;
+  line-height: 1.15em;
+  font-style: normal;
+}
+.odoSep {
+  display: inline-block;
+  min-width: 0.28em;
+  text-align: center;
+}
+.odoPulse {
+  color: var(--hot);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--hot) 45%, transparent);
+  transition: color 180ms ease, text-shadow 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .odoStrip {
+    transition: none !important;
+  }
+  .odoPulse {
+    text-shadow: none;
+  }
+}
 .phase {
   padding: 0 9px 0 13px;
   gap: 7px;

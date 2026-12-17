@@ -1154,35 +1154,82 @@ async function boot() {
     const counterFrames = new WeakMap()
     function flip(el, value) {
       const target = Number(value)
-      const str = fmt(value)
-      if (!Number.isFinite(target) || el.textContent === str) return
+      if (!el || !Number.isFinite(target)) return
+      const str = fmt(target)
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-      const current = Number((el.textContent || '').replace(/,/g, ''))
-      const animate = !reduced && Number.isFinite(current) && el.textContent !== ''
+      const previous = el.dataset.value || ''
+      if (previous === str) return
+      const before = Number((previous || '0').replace(/,/g, ''))
+      const distance = Number.isFinite(before) ? Math.abs(target - before) : 0
+      const duration =
+        Math.max(280, Math.min(1100, 360 + distance * 14)) / Math.max(rate || 1, 0.25)
       const frame = counterFrames.get(el)
-      if (frame) cancelAnimationFrame(frame)
-      el.classList.add('flipValue')
-      el.dataset.previous = el.textContent
-      if (!animate) {
-        el.textContent = str
-        return
+      if (frame) clearTimeout(frame)
+      el.classList.add('odometer')
+      el.classList.remove('flipValue', 'turning')
+      const chars = [...str]
+      let nodes = [...el.children]
+      const mismatch =
+        !nodes.length ||
+        nodes.length !== chars.length ||
+        nodes.some((node, index) => {
+          const digit = /\d/.test(chars[index])
+          return digit ? !node.classList.contains('odoDigit') : node.textContent !== chars[index]
+        })
+      if (mismatch) {
+        el.textContent = ''
+        for (const ch of chars) {
+          if (/\d/.test(ch)) {
+            const digit = document.createElement('span')
+            digit.className = 'odoDigit'
+            const strip = document.createElement('span')
+            strip.className = 'odoStrip'
+            for (let n = 0; n < 10; n++) {
+              const item = document.createElement('i')
+              item.textContent = String(n)
+              strip.appendChild(item)
+            }
+            digit.appendChild(strip)
+            el.appendChild(digit)
+          } else {
+            const sep = document.createElement('span')
+            sep.className = 'odoSep'
+            sep.textContent = ch
+            el.appendChild(sep)
+          }
+        }
+        nodes = [...el.children]
       }
-      const start = performance.now(),
-        distance = Math.abs(target - current),
-        duration = Math.max(320, Math.min(1200, 420 + distance * 18)) / rate
-      el.style.setProperty('--duration', Math.max(170, duration) + 'ms')
-      el.classList.remove('turning')
-      void el.offsetWidth
-      el.classList.add('turning')
-      const tick = (now) => {
-        const progress = Math.min(1, (now - start) / duration),
-          eased = 1 - Math.pow(1 - progress, 3),
-          next = Math.round(current + (target - current) * eased)
-        el.textContent = fmt(next)
-        if (progress < 1) counterFrames.set(el, requestAnimationFrame(tick))
-        else counterFrames.delete(el)
+      el.dataset.value = str
+      chars.forEach((ch, index) => {
+        if (!/\d/.test(ch)) return
+        const strip = nodes[index].firstElementChild
+        const next = Number(ch)
+        if (reduced || !previous) {
+          strip.style.transition = 'none'
+          strip.style.transform = 'translate3d(0,' + -next * 10 + '%,0)'
+          strip.dataset.digit = String(next)
+          return
+        }
+        const current = Number((strip.dataset.digit || '0').replace(/\D/g, '')) || 0
+        if (current === next) {
+          strip.style.transition = 'none'
+          strip.style.transform = 'translate3d(0,' + -next * 10 + '%,0)'
+          strip.dataset.digit = String(next)
+          return
+        }
+        strip.style.transition = 'none'
+        strip.style.transform = 'translate3d(0,' + -current * 10 + '%,0)'
+        void strip.offsetWidth
+        strip.style.transition = 'transform ' + duration + 'ms cubic-bezier(.18,.9,.22,1)'
+        strip.style.transform = 'translate3d(0,' + -next * 10 + '%,0)'
+        strip.dataset.digit = String(next)
+      })
+      if (!reduced && previous) {
+        el.classList.add('odoPulse')
+        const pulse = window.setTimeout(() => el.classList.remove('odoPulse'), duration + 40)
+        counterFrames.set(el, pulse)
       }
-      counterFrames.set(el, requestAnimationFrame(tick))
     }
     function phaseState(i) {
       return work[i] ? '忙 · ' + fmt(work[i]) + [' 条', ' 项', ' 条'][i] : '闲'
