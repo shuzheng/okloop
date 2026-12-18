@@ -27,7 +27,18 @@
     canvas.className = 'btnFx'
     canvas.setAttribute('aria-hidden', 'true')
     button.prepend(canvas)
-    const fx = { button, canvas, ctx: canvas.getContext('2d'), dots: [], sparks: [], hot: 0, w: 0, h: 0 }
+    const fx = {
+      button,
+      canvas,
+      ctx: canvas.getContext('2d'),
+      dots: [],
+      sparks: [],
+      hot: 0,
+      w: 0,
+      h: 0,
+      loop: button.id === 'run',
+      lap: 0,
+    }
     button._fx = fx
     button.addEventListener('pointerenter', () => (fx.hover = true))
     button.addEventListener('pointerleave', () => (fx.hover = false))
@@ -58,6 +69,95 @@
     fx.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     fx.dots = make(w, h, Math.max(14, Math.round((w * h) / 90)))
   }
+  // Point on a rounded-rect border at fraction u (clockwise from the top-left straight edge).
+  function border(w, h, u, inset = 1) {
+    const r = Math.min(7, h / 2 - inset),
+      x0 = inset,
+      y0 = inset,
+      x1 = w - inset,
+      y1 = h - inset
+    const sw = x1 - x0 - 2 * r,
+      sh = y1 - y0 - 2 * r,
+      arc = (Math.PI * r) / 2
+    const total = 2 * sw + 2 * sh + 4 * arc
+    let d = (((u % 1) + 1) % 1) * total
+    const segs = [
+      [sw, (t) => [x0 + r + t * sw, y0]],
+      [arc, (t) => [x1 - r + Math.sin((t * Math.PI) / 2) * r, y0 + r - Math.cos((t * Math.PI) / 2) * r]],
+      [sh, (t) => [x1, y0 + r + t * sh]],
+      [arc, (t) => [x1 - r + Math.cos((t * Math.PI) / 2) * r, y1 - r + Math.sin((t * Math.PI) / 2) * r]],
+      [sw, (t) => [x1 - r - t * sw, y1]],
+      [arc, (t) => [x0 + r - Math.sin((t * Math.PI) / 2) * r, y1 - r + Math.cos((t * Math.PI) / 2) * r]],
+      [sh, (t) => [x0, y1 - r - t * sh]],
+      [arc, (t) => [x0 + r - Math.cos((t * Math.PI) / 2) * r, y0 + r - Math.sin((t * Math.PI) / 2) * r]],
+    ]
+    for (const [len, at] of segs) {
+      if (d <= len) return at(len ? d / len : 0)
+      d -= len
+    }
+    return [x0 + r, y0]
+  }
+  // "Run one round": particles circulate on an infinity loop and a comet laps the border.
+  function drawLoop(fx, dt, now, colors) {
+    const { ctx, w, h, button } = fx
+    const running = button.disabled || button.classList.contains('running')
+    const energy = running ? 1 : fx.hot
+    const cx = w / 2,
+      cy = h / 2,
+      ax = w * 0.42,
+      ay = h * 0.34
+    const inf = (a) => {
+      const s = Math.sin(a),
+        c = Math.cos(a),
+        k = 1 + s * s
+      return [cx + (ax * c) / k, cy + (ay * 2 * s * c) / k]
+    }
+    // Faint track of the loop.
+    ctx.beginPath()
+    for (let k = 0; k <= 64; k++) {
+      const [x, y] = inf((k / 64) * 6.283)
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)
+    }
+    ctx.strokeStyle = 'rgba(' + colors[0] + ',' + (0.16 + energy * 0.2) + ')'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+    const speed = reduced.matches ? 0 : 0.35 + energy * 1.4
+    fx.lap += dt * speed
+    const n = 22
+    for (let i = 0; i < n; i++) {
+      const a = fx.lap * 2.2 + (i / n) * 6.283
+      const [x, y] = inf(a)
+      const tw = 0.55 + 0.45 * Math.sin(now / 300 + i * 1.7) ** 2
+      for (let k = 1; k <= 4; k++) {
+        const [tx, ty] = inf(a - k * 0.05 * (0.6 + energy))
+        ctx.fillStyle = 'rgba(' + colors[i % 3] + ',' + tw * 0.18 * (1 - k / 5) + ')'
+        ctx.fillRect(tx - 0.6, ty - 0.6, 1.2, 1.2)
+      }
+      ctx.fillStyle = 'rgba(' + colors[i % 3] + ',' + Math.min(1, tw * (0.7 + energy * 0.3)) + ')'
+      ctx.beginPath()
+      ctx.arc(x, y, (i % 5 ? 0.8 : 1.4) + energy * 0.3, 0, 6.28)
+      ctx.fill()
+    }
+    // Comet lapping the border: idle it rests dimly, hover/running it races around.
+    const head = fx.lap * (0.35 + energy * 0.25)
+    const tail = 0.18 + energy * 0.12
+    for (let k = 0; k < 28; k++) {
+      const f = k / 27
+      const [x, y] = border(w, h, head - f * tail)
+      const a = (1 - f) ** 1.6 * (0.35 + energy * 0.65)
+      ctx.fillStyle = 'rgba(' + colors[0] + ',' + a + ')'
+      ctx.beginPath()
+      ctx.arc(x, y, (1 - f) * 1.8 + 0.4, 0, 6.28)
+      ctx.fill()
+    }
+    const [hx, hy] = border(w, h, head)
+    const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 7)
+    g.addColorStop(0, 'rgba(' + colors[0] + ',' + (0.5 + energy * 0.5) + ')')
+    g.addColorStop(1, 'rgba(' + colors[0] + ',0)')
+    ctx.fillStyle = g
+    ctx.fillRect(hx - 7, hy - 7, 14, 14)
+    button.classList.toggle('fxRunning', running)
+  }
   function draw(fx, dt, now) {
     const { ctx, button } = fx
     if (!button.isConnected) return live.delete(fx)
@@ -71,6 +171,12 @@
     const colors = palette[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark']
     ctx.clearRect(0, 0, w, h)
     ctx.globalCompositeOperation = 'lighter'
+    if (fx.loop) {
+      drawLoop(fx, dt, now, colors)
+      drawSparks(fx, dt, ctx, colors)
+      ctx.globalCompositeOperation = 'source-over'
+      return true
+    }
     // Faint flowing filaments, like the connection lines on the workbench.
     for (let k = 0; k < 3; k++) {
       ctx.beginPath()
@@ -101,6 +207,11 @@
       ctx.arc(d.x, d.y, d.r * (1 + fx.hot * 0.15), 0, 6.28)
       ctx.fill()
     }
+    drawSparks(fx, dt, ctx, colors)
+    ctx.globalCompositeOperation = 'source-over'
+    return true
+  }
+  function drawSparks(fx, dt, ctx, colors) {
     fx.sparks = fx.sparks.filter((s) => (s.life -= dt * 1.6) > 0)
     for (const s of fx.sparks) {
       s.x += s.vx * dt
@@ -112,8 +223,6 @@
       ctx.arc(s.x, s.y, 0.6 + s.life * 1.6, 0, 6.28)
       ctx.fill()
     }
-    ctx.globalCompositeOperation = 'source-over'
-    return true
   }
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
@@ -128,7 +237,7 @@
       frame = requestAnimationFrame(tick)
     }
   }
-  const selector = ':is(#admin, #drawer) .tool.primary'
+  const selector = ':is(#admin, #drawer) .tool.primary, #run'
   let queued = false
   function scan() {
     queued = false

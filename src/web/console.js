@@ -797,14 +797,21 @@ function mountConsole() {
           (async () => {
             const results = []
             const opened = OkAdmin.version()
-            for (const f of selected)
-              for (const k of stages(f)) {
-                const pending = call('flow.' + k, f.id)
-                window.dispatchEvent(new Event('okloop-stage-start'))
-                const r = await pending
-                results.push(f.name + ' · ' + stageNames[k] + (r.skipped ? ' · 无增量' : ' · 已结束'))
-                await refresh()
-              }
+            // The toolbar button shows a running lap animation for the whole round.
+            const runButton = document.querySelector('#run')
+            runButton?.classList.add('running')
+            try {
+              for (const f of selected)
+                for (const k of stages(f)) {
+                  const pending = call('flow.' + k, f.id)
+                  window.dispatchEvent(new Event('okloop-stage-start'))
+                  const r = await pending
+                  results.push(f.name + ' · ' + stageNames[k] + (r.skipped ? ' · 无增量' : ' · 已结束'))
+                  await refresh()
+                }
+            } finally {
+              runButton?.classList.remove('running')
+            }
             if (dialog.open && opened === OkAdmin.version()) page('运行结果', show(results.join('\n')))
           }),
         取消: () => dialog.close(),
