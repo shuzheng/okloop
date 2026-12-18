@@ -190,6 +190,7 @@ module.exports = function (ctx) {
         id: c.id,
         name: c.name,
         enabled: c.enabled,
+        batch: c.batch,
         scheduled: c.enabled && stages.some(({ stage }) => c[stage + 'Ms'] > 0),
         skill: skill.name,
         ...(options.workbench === true ? rowData(c, skill) : {}),

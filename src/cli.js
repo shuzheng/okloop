@@ -112,7 +112,7 @@ async function main() {
       (stdin && json)
     )
       throw Error('使用 core RESOURCE.ACTION [ID] [--json JSON | --stdin]')
-    if (action.endsWith('.delete') && !yes) throw Error('删除需要 --yes')
+    if ((action.endsWith('.delete') || action.endsWith('.eventDelete')) && !yes) throw Error('删除需要 --yes')
     const send = await require('./server/runtime').serviceCall(home, 'core')
     const data = stdin || json ? parse(stdin ? fs.readFileSync(0, 'utf8') : json) : {}
     return output({ ok: true, data: await send({ action, id, data }) })

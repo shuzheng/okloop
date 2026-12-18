@@ -123,12 +123,83 @@ function mountConsole() {
       }
     }
   }
+  let sourceMap = new Map()
+  async function loadSources() {
+    const rows = await call('receiver.list')
+    sourceMap = new Map(rows.map((s) => [s.id, s]))
+    return rows
+  }
+  function sourceChip(id) {
+    const s = sourceMap.get(id)
+    if (!s) return '<span class="eventSource">' + icon('db') + '<span>已删除的数据源</span></span>'
+    return '<span class="eventSource">' + sourceGlyph(s.icon) + '<span>' + esc(sourceLabel(s)) + '</span></span>'
+  }
+  function eventHTML(e) {
+    let raw = e.raw_json
+    try {
+      raw = JSON.stringify(JSON.parse(raw), null, 2)
+    } catch {}
+    const rows = [
+      ['事件 ID', e.id],
+      ['来源事件 ID', e.source_event_id],
+      ['来源 / 类型', [e.source, e.event_type].filter(Boolean).join(' / ')],
+      ['发生时间', date(e.occurred_at)],
+      ['入库时间', date(e.ingested_at)],
+      ['链接', e.url],
+    ]
+      .filter(([, v]) => v)
+      .map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>')
+      .join('')
+    return (
+      '<section class="taskText">' + sourceChip(e.datasource_id) + '<h4>' + esc(e.title || '事件') + '</h4><p>' + esc(e.content || '') + '</p><dl>' + rows + '</dl></section>' +
+      '<details class="taskRecords" open><summary>原始事件 JSON</summary>' + show(raw || '') + '</details>'
+    )
+  }
+  async function inspectEvent(e, back, extra = {}) {
+    if (!sourceMap.has(e.datasource_id)) await loadSources()
+    page('事件详情', eventHTML(e))
+    buttons({ 返回: back, ...extra })
+  }
   function inspect(title, data, back) {
     page(title, show(data))
     buttons({ 返回: back })
   }
+  // Same switch as scheduled jobs. It updates only its own row, so the list never re-renders.
+  function enableSwitch(head, item, name, save, onChange) {
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.className = 'jobSwitch'
+    toggle.setAttribute('role', 'switch')
+    toggle.innerHTML = '<i></i><span></span>'
+    const paint = (on) => {
+      toggle.setAttribute('aria-checked', String(on))
+      toggle.setAttribute('aria-label', (on ? '暂停' : '启动') + name)
+      toggle.lastChild.textContent = on ? '运行中' : '已暂停'
+    }
+    paint(item.enabled)
+    toggle.onclick = async () => {
+      if (toggle.classList.contains('busy')) return
+      const next = !item.enabled
+      toggle.classList.add('busy')
+      paint(next)
+      error.textContent = ''
+      try {
+        Object.assign(item, await save(next))
+        item.enabled = next
+      } catch (err) {
+        error.textContent = err.message
+      } finally {
+        toggle.classList.remove('busy')
+        paint(item.enabled)
+        onChange?.()
+      }
+    }
+    head.classList.add('jobHead')
+    head.append(toggle)
+    return toggle
+  }
   async function sources() {
-    const rows = await call('receiver.list')
+    const rows = await loadSources()
     page('数据源 · 本机', '<p>文件按完整行增量采集。推送凭证只在生成时显示一次。</p>', sources)
     buttons({
       新建数据源: () => editSource({}),
@@ -142,7 +213,6 @@ function mountConsole() {
       const row = card(
         sourceLabel(s),
         [
-          s.enabled ? '已启用' : '暂停',
           s.mode,
           s.format,
           s.mode === 'pull' ? s.root + '/' + s.pattern : '/api/datasource/otel/' + s.id,
@@ -150,10 +220,6 @@ function mountConsole() {
         {
           事件: () => events(s.id),
           编辑: () => editSource(s),
-          [s.enabled ? '暂停' : '启用']: async () => {
-            await call('receiver.update', s.id, { enabled: !s.enabled })
-            await sources()
-          },
           采集:
             s.mode === 'pull' &&
             (async () => inspect('采集结果', await call('receiver.pull', s.id), sources)),
@@ -164,7 +230,12 @@ function mountConsole() {
           删除: remove('receiver', s, sources),
         },
       )
-      row.querySelector('strong').insertAdjacentHTML('afterbegin', sourceGlyph(s.icon))
+      const title = row.querySelector(':scope > strong')
+      title.insertAdjacentHTML('afterbegin', sourceGlyph(s.icon))
+      const head = document.createElement('div')
+      title.replaceWith(head)
+      head.append(title)
+      enableSwitch(head, s, s.name, (on) => call('receiver.update', s.id, { enabled: on }))
     }
   }
   function reveal(s) {
@@ -205,9 +276,15 @@ function mountConsole() {
     f.mode.onchange()
   }
   async function events(sourceId, filter = {}) {
-    const rows = await call('receiver.events', null, { ...filter, sourceId })
+    const [rows] = await Promise.all([call('receiver.events', null, { ...filter, sourceId }), loadSources()])
     const back = () => events(sourceId, filter)
-    page('事件检索', '', () => events(sourceId, filter), events)
+    const removeEvent = async (id, row) => {
+      await call('receiver.eventDelete', id)
+      if (!row?.isConnected) return back()
+      row.classList.add('leaving')
+      setTimeout(() => row.remove(), 220)
+    }
+    page('事件检索', sourceId ? '<p class="eventScope">' + sourceChip(sourceId) + '</p>' : '<p class="eventScope">全部数据源</p>', () => events(sourceId, filter), events)
     buttons({ 返回: sources })
     form(
       [
@@ -218,10 +295,15 @@ function mountConsole() {
       (data) => events(sourceId, data),
       '搜索',
     )
-    for (const r of rows)
-      card(r.title, date(r.occurred_at) + ' · ' + r.content, {
-        详情: async () => inspect('事件详情', await call('receiver.event', r.id), back),
+    for (const r of rows) {
+      const row = card(r.title, date(r.occurred_at) + ' · ' + r.content, {
+        详情: async () => {
+          inspectEvent(await call('receiver.event', r.id), back, { 删除: () => removeEvent(r.id) })
+        },
+        删除: () => removeEvent(r.id, row),
       })
+      row.querySelector('strong').insertAdjacentHTML('beforebegin', sourceChip(r.datasource_id))
+    }
     if (rows.length === 100)
       buttons({ 下一页: () => events(sourceId, { ...filter, before: rows.at(-1).seq }) })
   }
@@ -289,7 +371,7 @@ function mountConsole() {
     const items = await call('flow.list')
     page(
       'Loop · 本机',
-      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。勾选「启动运行」后，自动调用 Agent 可能产生费用。</p>',
+      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。打开开关后，自动调用 Agent 可能产生费用。</p>',
       flows,
     )
     buttons({ '创建 Loop': () => editFlow({}) }).firstElementChild.classList.add('primary')
@@ -299,21 +381,35 @@ function mountConsole() {
         if (f[key + 'Agent'])
           actions[title] = async () => {
             page(title + '中…', '<p>运行中，离开页面后可在阶段历史查看结果。</p>')
-            const r = await call('flow.' + key, f.id)
-            if (dialog.open && dialog.querySelector('h2').textContent === title + '中…')
-              inspect(title + '结果', r, flows)
+            const opened = OkAdmin.version()
+            const pending = call('flow.' + key, f.id)
+            window.dispatchEvent(new Event('okloop-stage-start'))
+            const r = await pending
+            if (dialog.open && opened === OkAdmin.version()) inspect(title + '结果', r, flows)
           }
       const row = document.createElement('article')
       const scheduled = Object.keys(stageNames).some((stage) => f[stage + 'Ms'] > 0)
-      const active = scheduled && f.enabled
       row.className = 'flowCard'
-      row.innerHTML = `<div class="flowTitle"><strong>${esc(f.name)}</strong>
-        <span class="stateTag" data-state="${active ? 'succeeded' : 'paused'}">${active ? '调度中' : scheduled ? '已暂停' : '仅手动'}</span></div>
+      row.innerHTML = `<div class="flowTitle"><strong>${esc(f.name)}</strong>${
+        scheduled ? '' : '<span class="flowState"><span class="stateTag" data-state="paused">仅手动</span></span>'
+      }</div>
         <p>${f.sourceIds.length} 个数据源 · 每批 ${f.batch} 条</p>`
+      const toggle = enableSwitch(
+        row.firstElementChild,
+        f,
+        f.name,
+        (on) => call('flow.update', f.id, { enabled: on }),
+        () => window.dispatchEvent(new Event('okloop-stage-start')),
+      )
+      if (!scheduled) {
+        toggle.disabled = true
+        toggle.title = '先在「编辑」里为至少一个阶段设置周期'
+        row.querySelector('.flowState').append(toggle)
+      }
       if (!scheduled)
         row.insertAdjacentHTML(
           'beforeend',
-          '<p>三个阶段周期均为 0。点击「分析」手动试跑，或设置周期并勾选「启动运行」。</p>',
+          '<p>三个阶段周期均为 0。点击「分析」手动试跑，或在「编辑」里设置周期后打开右侧开关。</p>',
         )
       body.append(row)
       if (Object.keys(actions).length) {
@@ -326,12 +422,6 @@ function mountConsole() {
         {
           编辑: () => editFlow(f),
           历史: () => flowHistory(f),
-          [f.enabled ? '暂停' : '启用']:
-            scheduled &&
-            (async () => {
-              await call('flow.update', f.id, { enabled: !f.enabled })
-              await flows()
-            }),
         },
         row,
       )
@@ -365,7 +455,7 @@ function mountConsole() {
       for (const d of row.detail?.decisions || [])
         for (const id of d.eventIds)
           links['原文 ' + id.slice(-6)] = async () =>
-            inspect('事件依据', await call('receiver.event', id), () => flowHistory(f, stage))
+            inspectEvent(await call('receiver.event', id), () => flowHistory(f, stage))
       card(stageNames[row.stage] + ' · ' + row.status, date(row.started), links, show(row.detail))
     }
   }
@@ -463,7 +553,7 @@ function mountConsole() {
       (t.feedback ? block('补充信息', t.feedback) : '') +
       group(
         '事件依据',
-        t.events.map((e) => block(esc(e.title), e.content, { 事件ID: e.id })),
+        t.events.map(eventHTML),
       ) +
       group(
         '执行记录',
@@ -510,7 +600,7 @@ function mountConsole() {
     if (rows.length === 100 && !waiting) buttons({ 下一页: () => work(false, offset + 100) })
   }
   async function taskDetail(id, back) {
-    const t = await call('work.detail', id)
+    const [t] = await Promise.all([call('work.detail', id), loadSources()])
     page(
       '任务详情',
       `<div class="taskSummary">${stateTag(t)}<time>${date(t.updated_at)}</time></div>
@@ -519,10 +609,13 @@ function mountConsole() {
           ? `<div class="taskResult"><b>${t.error ? '异常信息' : '执行结果'}</b><p>${esc(t.error || t.result)}</p></div>`
           : ''),
     )
-    const act = (name, data) => async () => {
+    const act = (name, data, note) => async () => {
       if (name === 'approve' && t.uncertain && !confirm('已核对外部结果并确认可以继续？')) return
       if (['retry', 'rerun'].includes(name) && !confirm('确认重新执行？请先检查是否已产生外部操作。'))
         return
+      // Optional note from the inline field is saved first, so the executor receives it with the approval.
+      const text = note?.()?.value.trim()
+      if (text) await call('work.supplement', id, { text })
       await call('work.' + name, id, data)
       await badge()
       await back()
@@ -531,21 +624,30 @@ function mountConsole() {
       editable = wait || ['approved', 'pending'].includes(t.status)
     const controls = buttons({
       返回: back,
-      批准: wait && act('approve', { verified: true }),
+      批准: wait && act('approve', { verified: true }, () => note),
       拒绝: wait && act('reject'),
       取消: (editable || t.status === 'running') && act('cancel'),
       重试: t.status === 'failed' && act('retry'),
       重新执行: ['succeeded', 'cancelled', 'rejected'].includes(t.status) && act('rerun'),
     })
     controls.classList.add('taskDecisions')
+    let note = null
     for (const b of controls.children) {
       if (b.textContent === '批准') {
         b.classList.add('primary')
         b.insertAdjacentHTML('afterbegin', icon('checkBox'))
+        note = document.createElement('input')
+        note.type = 'text'
+        note.className = 'taskNote'
+        note.placeholder = '补充信息'
+        note.setAttribute('aria-label', '补充信息，随批准一起提交')
+        note.onkeydown = (e) => {
+          if (e.key === 'Enter' && !e.isComposing) b.click()
+        }
+        b.after(note)
       }
       if (b.textContent === '取消') b.classList.add('quietCancel')
     }
-    if (wait) taskEditor('补充信息', '', (data) => act('supplement', data)(), '补充')
     if (editable) taskEditor('修改任务', t.content, (data) => act('edit', data)(), '修改并待审')
     body.insertAdjacentHTML('beforeend', taskRecords(t))
   }
@@ -651,7 +753,7 @@ function mountConsole() {
   function openNode(loop, key, entry) {
     handle(async () => {
       if (entry?.sourceId)
-        return inspect('事件详情', await call('receiver.event', entry.id), () => events(entry.sourceId))
+        return inspectEvent(await call('receiver.event', entry.id), () => events(entry.sourceId))
       if (entry || key === 'history' || key.startsWith('phase'))
         return flowHistory(loop, entry?.stage || Object.keys(stageNames)[Number(key.slice(5))])
       if (key.startsWith('src')) return events(loop.inputs[Number(key.slice(3))].id)
@@ -694,13 +796,16 @@ function mountConsole() {
           selected.length &&
           (async () => {
             const results = []
+            const opened = OkAdmin.version()
             for (const f of selected)
               for (const k of stages(f)) {
-                const r = await call('flow.' + k, f.id)
+                const pending = call('flow.' + k, f.id)
+                window.dispatchEvent(new Event('okloop-stage-start'))
+                const r = await pending
                 results.push(f.name + ' · ' + stageNames[k] + (r.skipped ? ' · 无增量' : ' · 已结束'))
                 await refresh()
               }
-            if (dialog.open) page('运行结果', show(results.join('\n')))
+            if (dialog.open && opened === OkAdmin.version()) page('运行结果', show(results.join('\n')))
           }),
         取消: () => dialog.close(),
       })

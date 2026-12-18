@@ -153,7 +153,33 @@ module.exports = function (ctx) {
     for (const s of stages) due.delete(c.id + s)
     return c
   }
+  // A bound source must always have a cursor. Recreate lost rows instead of silently skipping.
+  function repairCursors(c) {
+    const missing = query(
+      'SELECT l.datasource_id id FROM loop_datasources l LEFT JOIN loop_event_cursors x ON x.loop_id=l.loop_id AND x.datasource_id=l.datasource_id WHERE l.loop_id=? AND x.id IS NULL',
+      c.id,
+    )
+    if (!missing.length) return
+    atomic(() => {
+      for (const { id: source } of missing) {
+        const start =
+          c.first === 'now'
+            ? one('SELECT coalesce(max(rowid),0) n FROM events WHERE datasource_id=?', source).n
+            : 0
+        exec(
+          'INSERT INTO loop_event_cursors(id,loop_id,datasource_id,updated_at,seq) VALUES(?,?,?,?,?) ON CONFLICT(loop_id,datasource_id) DO NOTHING',
+          ulid(),
+          c.id,
+          source,
+          Date.now(),
+          start,
+        )
+        audit('cursor_repair', 'flow', c.id, { datasourceId: source, seq: start, first: c.first })
+      }
+    })
+  }
   function batch(c) {
+    repairCursors(c)
     return query(
       'SELECT e.rowid AS seq,e.id,e.datasource_id,e.occurred_at,substr(e.title,1,300) title,substr(e.content,1,2000) AS content FROM loop_datasources l JOIN loop_event_cursors x ON x.loop_id=l.loop_id AND x.datasource_id=l.datasource_id JOIN events e ON e.datasource_id=l.datasource_id AND e.rowid>x.seq WHERE l.loop_id=? ORDER BY e.rowid LIMIT ?',
       c.id,

@@ -748,10 +748,20 @@ async function boot() {
       dot(x, y, s * 1.65, lightMode ? col : '#fff8ea')
       if (lightMode) dot(x, y, s * 0.74, 'white')
     }
+    function ambientParticles(sample, col, reverse, count = 38, spread = 6) {
+      for (let k = 0; k < count; k++) {
+        let u = (k * 0.618 + t * (0.17 + (k % 7) * 0.037)) % 1
+        if (reverse) u = 1 - u
+        const [x, y] = sample(u, (k % (spread * 2 + 1)) - spread)
+        ctx.fillStyle = col + (k % 4 ? (lightMode ? '66' : '88') : lightMode ? 'cc' : 'ff')
+        ctx.fillRect(x, y, 1 + (k % 3), 1.3)
+      }
+    }
     // Each pulse stores the amount transferred. Idle paths have no moving packets.
     let packets = []
-    function pulse(path, amount, duration = 1.15, delay = 0) {
-      if (amount > 0) packets.push({ path, amount, duration, born: t + delay })
+    // Exact pulses draw one dot per transferred item (capped for very large batches).
+    function pulse(path, amount, duration = 1.15, delay = 0, exact = false) {
+      if (amount > 0) packets.push({ path, amount, duration, born: t + delay, exact })
     }
     function traffic(path, point, col, ids) {
       for (const p of packets) {
@@ -760,10 +770,11 @@ async function boot() {
         if (elapsed < 0 || elapsed >= 1) continue
         const amount = ids ? ids.reduce((sum, i) => sum + (p.volumes.get(i) || 0), 0) : p.amount
         if (!amount) continue
-        const count = Math.min(9, Math.ceil(Math.sqrt(amount)))
-        const radius = Math.min(3.2, 1.18 + 0.34 * Math.log2(amount + 1))
+        const count = p.exact ? Math.min(200, amount) : Math.min(9, Math.ceil(Math.sqrt(amount)))
+        const radius = p.exact ? 1.5 : Math.min(3.2, 1.18 + 0.34 * Math.log2(amount + 1))
+        const travel = p.exact && count > 1 ? Math.max(0.18, 0.52 - count * 0.004) : 0.52
         for (let j = 0; j < count; j++) {
-          const f = count === 1 ? elapsed : (elapsed - (j * 0.48) / (count - 1)) / 0.52
+          const f = count === 1 ? elapsed : (elapsed - (j * (1 - travel)) / (count - 1)) / travel
           if (f < 0 || f > 1) continue
           for (let k = 1; k <= 9; k++)
             if (f > k * 0.009) dot(...point(f - k * 0.009), radius * (1 - k / 10), col + '6b')
@@ -780,11 +791,12 @@ async function boot() {
           sin(u * PI) * (j * (vertical ? 1.1 : 1.75) + sin(t * 1.3 + u * 6 + j * 0.2 + i) * 2.6),
         )
       }
-      for (let j = -5; j <= 5; j++) {
+      for (let j = -6; j <= 6; j++) {
         ctx.beginPath()
         for (let k = 0; k <= 36; k++) ctx.lineTo(...sample(k / 36, j))
-        line(j ? 0.72 : 1.35, col + (j ? '30' : 'bd'))
+        line(j ? 0.7 : 1.4, col + (j ? (lightMode ? '24' : '28') : '94'))
       }
+      ambientParticles(sample, col, false, vertical ? 26 : 38)
       if (i < slots.length) traffic('in', sample, col, slots[i])
       else traffic('out' + (i - slots.length), sample, col)
     }
@@ -793,12 +805,24 @@ async function boot() {
       const col = input ? (lightMode ? '#e76a2d' : '#ff803e') : lightMode ? '#7644d9' : '#a375ff'
       const [from, to] = input ? links.ingest : links.dispatch
       const path = (u) => (vertical ? [X, from + u * (to - from)] : [from + u * (to - from), Y])
+      const sample = (u, j = 0) => {
+        const [x, y] = path(u),
+          offset = sin(u * PI) * (j * 1.15 + sin(t * 1.8 + u * 7 + j * 0.25 + (input ? 0 : 2)) * 1.8)
+        return vertical ? [x + offset, y] : [x, y + offset]
+      }
+      for (let j = -3; j <= 3; j++) {
+        if (!j) continue
+        ctx.beginPath()
+        for (let k = 0; k <= 20; k++) ctx.lineTo(...sample(k / 20, j))
+        line(0.55, col + (lightMode ? '22' : '2c'))
+      }
       ctx.beginPath()
       ctx.moveTo(...path(0))
       ctx.lineTo(...path(1))
       line(7, col + '19')
       line(3, col + '3f')
       line(1.5, col)
+      ambientParticles(sample, col, false, vertical ? 10 : 14, 3)
       if (to - from >= (vertical ? 18 : 28)) {
         ctx.save()
         ctx.translate(...path(0.5))
@@ -1300,6 +1324,9 @@ async function boot() {
       ['failed'],
     ]
     const outputCount = (row, i) => outputStates[i].reduce((n, key) => n + (row.statuses[key] || 0), 0)
+    let fedRun = null
+    // One dot per event, spread over a duration that grows with the batch size.
+    const feedTime = (n) => Math.min(6, 1.2 + n * 0.12)
     function sync(row) {
       const previous = snapshot
       snapshot = row
@@ -1315,9 +1342,20 @@ async function boot() {
       })
       const animated = !paused && !reduced.matches
       if (animated && volumes.size) packets.push({ path: 'in', volumes, duration: 1.6, born: t })
+      // Analysis takes the batch from storage when the phase starts, so animate ingest -> analyze then.
+      const analysis = row.stages[0] || {},
+        backlog = row.inputs.reduce((n, s) => n + Math.max(0, s.total - s.consumed), 0),
+        inFlight = Math.min(backlog, row.batch || backlog)
+      if (analysis.status === 'running' && animated && inFlight > 0) {
+        if (fedRun !== analysis.started) {
+          fedRun = analysis.started
+          pulse('ingest', inFlight, feedTime(inFlight), 0, true)
+        }
+      }
       if (animated && consumed) {
-        pulse('ingest', consumed, 1.2)
-        pulse('ring0', consumed, 1.6, 1.2)
+        const fed = fedRun && fedRun === analysis.started
+        if (!fed) pulse('ingest', consumed, feedTime(consumed), 0, true)
+        pulse('ring0', consumed, 1.6, fed ? 0 : feedTime(consumed))
       }
       if (previous && animated) {
         states.forEach((_, i) => {
@@ -1489,7 +1527,7 @@ async function boot() {
         )
         if (!batch.read[batch.i]) batch.i = batch.read.findIndex(Boolean)
         batch.size = batch.read.reduce((a, b) => a + b, 0)
-        pulse('ingest', batch.size, duration)
+        pulse('ingest', batch.size, duration, 0, true)
       } else if (step === 2) {
         work[0] = batch.size
         pulse('ring0', work[0], duration)
@@ -2420,6 +2458,7 @@ async function boot() {
     setInterval(refreshMonitor, 2500)
     document.addEventListener('visibilitychange', refreshMonitor)
     $('#admin').addEventListener('close', refreshMonitor)
+    window.addEventListener('okloop-stage-start', () => setTimeout(refreshMonitor, 250))
     if (refreshSetupCounts) $('#admin').addEventListener('close', refreshSetupCounts)
   }
   if (connected && !live) {

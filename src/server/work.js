@@ -93,7 +93,7 @@ module.exports = function (ctx) {
     ...task(id),
     logs: query('SELECT * FROM task_logs WHERE task_id=? ORDER BY rowid DESC', id),
     events: query(
-      'SELECT e.id,e.title,e.content FROM events e JOIN task_events r ON r.event_id=e.id WHERE r.task_id=?',
+      'SELECT e.id,e.datasource_id,e.source,e.event_type,e.source_event_id,e.title,e.content,e.url,e.occurred_at,e.ingested_at,e.raw_json FROM events e JOIN task_events r ON r.event_id=e.id WHERE r.task_id=?',
       id,
     ),
   }))

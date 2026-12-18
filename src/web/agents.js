@@ -11,8 +11,7 @@ function mountAgents() {
   const body = dialog.querySelector('section')
   const error = dialog.querySelector('output')
   const { esc } = OkAdmin
-  let version = 0
-  dialog.addEventListener('close', () => version++)
+  const version = () => OkAdmin.version()
   async function api(action, id, data, resource = 'agents') {
     const res = await apiFetch('/api/' + resource, {
       method: 'POST',
@@ -24,7 +23,6 @@ function mountAgents() {
     return value
   }
   function page(title, html = '', render, key) {
-    version++
     error.textContent = ''
     OkAdmin.navigate(title, render, key)
     body.innerHTML = html
@@ -37,11 +35,11 @@ function mountAgents() {
       const b = e.submitter || e.target.closest('button') || e.currentTarget
       b.disabled = true
       error.textContent = ''
-      const before = version
+      const before = version()
       try {
         await fn()
       } catch (err) {
-        if (before === version) error.textContent = err.message
+        if (before === version()) error.textContent = err.message
       } finally {
         b.disabled = false
       }
@@ -62,9 +60,9 @@ function mountAgents() {
     return el
   }
   async function list(rescan = false) {
-    const before = version
+    const before = version()
     const agents = await api(rescan ? 'discover' : 'list')
-    if (before !== version) return
+    if (before !== version()) return
     page(
       '本机 Agent',
       '<p>测试会真实调用本机程序，可能产生费用。演示 Loop 不会自动执行这些配置。</p>',
@@ -152,9 +150,9 @@ function mountAgents() {
     })
   }
   async function test(a, sessionId) {
-    const before = version
+    const before = version()
     const runs = await api('runs', a.id)
-    if (before !== version) return
+    if (before !== version()) return
     page(
       a.name + ' · 测试',
       '<p>' +
@@ -177,9 +175,9 @@ function mountAgents() {
         sessionId,
         rebuild: !!form.elements.rebuild?.checked,
       }
-      const current = version
+      const current = version()
       const run = await api('run', a.id, data)
-      if (current === version) await show(a, run.id)
+      if (current === version()) await show(a, run.id)
     })
     for (const r of runs)
       button(
@@ -189,10 +187,10 @@ function mountAgents() {
   }
   async function show(a, id) {
     page(a.name + ' · 运行详情', '<p>正在读取…</p>')
-    const current = version
-    while (version === current) {
+    const current = version()
+    while (version() === current) {
       const r = await api('result', id)
-      if (version !== current) return
+      if (version() !== current) return
       body.innerHTML =
         '<p>' +
         esc(r.status) +
@@ -218,5 +216,5 @@ function mountAgents() {
     }
   }
   open.onclick = handle(list)
-  mountJobs({ body, esc, api, page, handle, button, tools, version: () => version })
+  mountJobs({ body, esc, api, page, handle, button, tools, version })
 }

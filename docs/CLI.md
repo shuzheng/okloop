@@ -148,6 +148,8 @@ Codex 使用 exec 的 JSON 事件和只读沙箱参数，Claude Code 使用非�
 okloop core receiver.create --json '{"name":"agent","root":"/tmp","pattern":"message-*.jsonl","enabled":true}'
 okloop core receiver.create --json '{"name":"push","mode":"push","format":"json","enabled":true}'
 okloop core receiver.events --json '{"q":"关键词"}'
+okloop core receiver.event EVENT_ID
+okloop core receiver.eventDelete EVENT_ID --yes
 ```
 
 POST /api/datasource/otel/ID 携带 Authorization Bearer 凭证。仅新建或 rotate 时返回令牌。格式为 jsonl、json 或 otlp（OTLP JSON 日志）。文件根目录使用绝对路径，match 选 glob 或 regex。单轮每文件最多 16 MiB，JSONL 需换行，非法行记入 intake_errors。按源和事件标识去重，无标识时使用原始 JSON 哈希。轮转后的旧文件需仍能被规则匹配。

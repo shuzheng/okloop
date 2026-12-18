@@ -84,8 +84,11 @@ const OkAdmin = (() => {
     body = modal.querySelector('section')
   const back = modal.querySelector('#adminBack')
   const trail = []
+  // Every page change or close invalidates pending renders and polling from older pages.
+  let navSeq = 0
   // Keep read-only render callbacks, never replay a submit or a command.
   function navigate(title, render, key = render) {
+    navSeq++
     if (!modal.open) trail.length = 0
     const index = key ? trail.findIndex((entry) => entry.key === key) : -1
     if (index >= 0) trail.length = index
@@ -109,6 +112,7 @@ const OkAdmin = (() => {
   }
   modal.addEventListener('close', () => {
     if (modal.open) return
+    navSeq++
     trail.length = 0
     back.onclick = null
     back.hidden = true
@@ -430,6 +434,7 @@ const OkAdmin = (() => {
   return {
     esc,
     navigate,
+    version: () => navSeq,
     commit,
     error,
     async init() {

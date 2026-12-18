@@ -10,7 +10,7 @@ function serve(store, { agents, core, jobs, logs, token, sign, shutdown }) {
     ['/', 'web/login.html'],
     ['/workbench', 'web/workbench.html'],
     ['/shared/model.js', 'shared/model.js'],
-    ...['workbench.css', 'workbench.js', 'management.js', 'agents.js', 'jobs.js', 'console.js'].map(
+    ...['workbench.css', 'workbench.js', 'management.js', 'agents.js', 'jobs.js', 'console.js', 'buttonfx.js'].map(
       (name) => ['/' + name, 'web/' + name],
     ),
   ])

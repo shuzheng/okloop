@@ -32,11 +32,16 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
     for (const j of rows) {
       const el = document.createElement('article')
       el.innerHTML =
-        '<strong>' +
+        '<div class="jobHead"><strong>' +
         esc(j.name) +
-        '</strong><small>' +
-        (j.enabled ? '已启用' : '已暂停') +
-        '</small><p>' +
+        '</strong><button type="button" class="jobSwitch" role="switch" aria-checked="' +
+        j.enabled +
+        '" aria-label="' +
+        (j.enabled ? '暂停' : '启动') +
+        esc(j.name) +
+        '"><i></i><span>' +
+        (j.enabled ? '运行中' : '已暂停') +
+        '</span></button></div><p>' +
         (j.kind === 'shell' ? 'Shell' : 'Agent') +
         ' · ' +
         (j.cron ? esc(j.cron) : '每 ' + j.intervalMs / 1000 + ' 秒') +
@@ -45,6 +50,35 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
         '</p><div class="adminTools"></div>'
       body.append(el)
       const bar = el.lastChild
+      const toggle = el.querySelector('.jobSwitch')
+      const info = el.querySelector('p')
+      const paint = () => {
+        toggle.setAttribute('aria-checked', String(j.enabled))
+        toggle.setAttribute('aria-label', (j.enabled ? '暂停' : '启动') + j.name)
+        toggle.querySelector('span').textContent = j.enabled ? '运行中' : '已暂停'
+        info.textContent =
+          (j.kind === 'shell' ? 'Shell' : 'Agent') +
+          ' · ' +
+          (j.cron ? j.cron : '每 ' + j.intervalMs / 1000 + ' 秒') +
+          ' · 下次运行 ' +
+          date(j.nextAt)
+      }
+      // Update this row in place so the drawer does not re-render or scroll.
+      toggle.onclick = async () => {
+        if (toggle.classList.contains('busy')) return
+        const next = !j.enabled
+        toggle.classList.add('busy')
+        toggle.setAttribute('aria-checked', String(next))
+        toggle.querySelector('span').textContent = next ? '运行中' : '已暂停'
+        try {
+          Object.assign(j, await jobs(next ? 'enable' : 'disable', j.id))
+        } catch (err) {
+          document.querySelector('#admin output').textContent = err.message
+        } finally {
+          toggle.classList.remove('busy')
+          paint()
+        }
+      }
       button(
         '立即执行',
         async () => {
@@ -52,15 +86,6 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
           await detail(j, run.id)
         },
         'primary',
-        bar,
-      )
-      button(
-        j.enabled ? '暂停' : '启用',
-        async () => {
-          await jobs(j.enabled ? 'disable' : 'enable', j.id)
-          await list()
-        },
-        '',
         bar,
       )
       button('历史', () => history(j), '', bar)

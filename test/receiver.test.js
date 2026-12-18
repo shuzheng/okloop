@@ -100,3 +100,57 @@ test('large imports yield to edits, coalesce pulls and resume from committed rec
   )
   assert.deepEqual(await pull(), { added: lines.length - count, duplicates: 0, errors: 0, invalid: 0 })
 })
+
+test('eventDelete removes rows, search hits and task links', async (t) => {
+  const fixture = require('../scripts/core-fixture.cjs')
+  const { call, create, sql, core } = fixture(t)
+  const source = await create('receiver', { name: 'purge', mode: 'push', enabled: true })
+  const first = core.push(
+    source.id,
+    JSON.stringify({ id: 'keep-1', title: '保留', text: 'still here' }),
+    'Bearer ' + source.token,
+  )
+  const second = core.push(
+    source.id,
+    JSON.stringify({ id: 'drop-1', title: '待删', text: 'remove me' }),
+    'Bearer ' + source.token,
+  )
+  assert.equal(first.added, 1)
+  assert.equal(second.added, 1)
+  const doomed = sql.prepare("SELECT id FROM events WHERE source_event_id='drop-1'").get()
+  const kept = sql.prepare("SELECT id FROM events WHERE source_event_id='keep-1'").get()
+  const taskId = 'task-link'
+  sql.prepare(
+    "INSERT INTO loops(id,name,prompt,created_at,updated_at) VALUES('loop-1','demo','',0,0)",
+  ).run()
+  sql.prepare(
+    "INSERT INTO tasks(id,loop_id,event_id,skill,content,status,created_at,updated_at,task_key) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).run(taskId, 'loop-1', doomed.id, 'demo', 'linked', 'pending', 0, 0, 'k1')
+  sql.prepare('INSERT INTO task_events VALUES(?,?)').run(taskId, doomed.id)
+  assert.deepEqual(await call('receiver.eventDelete', doomed.id), { id: doomed.id })
+  assert.equal(sql.prepare('SELECT count(*) n FROM events WHERE id=?').get(doomed.id).n, 0)
+  assert.equal(sql.prepare('SELECT count(*) n FROM task_events WHERE event_id=?').get(doomed.id).n, 0)
+  assert.equal(sql.prepare('SELECT event_id FROM tasks WHERE id=?').get(taskId).event_id, null)
+  assert.equal((await call('receiver.events', null, { q: 'remove me' })).length, 0)
+  assert.equal((await call('receiver.events', null, { q: 'still here' }))[0].id, kept.id)
+  await assert.rejects(() => call('receiver.eventDelete', doomed.id), /事件不存在/)
+})
+
+test('qixin envelopes keep raw JSON and use message time and text', () => {
+  const { normalize } = require('../src/server/receiver')
+  const raw = {
+    queriedAt: '2026-12-18 20:50:13.820',
+    sessionName: '',
+    messageId: 406784767,
+    content: '我会扫整个idp项目的所有MR',
+    messageTimeReadable: '2026-12-17 16:34:46.541',
+    messageType: 'T',
+  }
+  const [, type, id, title, content, , at, json] = normalize(raw)
+  assert.equal(type, 'message')
+  assert.equal(id, '406784767')
+  assert.equal(title, raw.content)
+  assert.equal(content, raw.content)
+  assert.equal(at, Date.parse(raw.messageTimeReadable))
+  assert.deepEqual(JSON.parse(json), raw)
+})

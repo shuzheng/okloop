@@ -488,6 +488,7 @@ h1 {
   width: 20px;
 }
 .copy {
+  flex: 1 1 0;
   min-width: 0;
 }
 .copy b {
@@ -505,7 +506,9 @@ h1 {
   white-space: nowrap;
 }
 .node .qty {
+  flex: none;
   margin-left: auto;
+  padding-left: 10px;
   font:
     550 clamp(15px, 1.22vw, 20px) -apple-system,
     BlinkMacSystemFont,
@@ -1170,6 +1173,10 @@ button.sideRow:hover {
   }
   .node .qty {
     margin: 0;
+    padding: 0;
+  }
+  .node .copy {
+    flex: none;
   }
   .node:after {
     top: auto;
@@ -3904,4 +3911,274 @@ button.sideRow:hover {
 .taskText dd {
   margin: 0;
   font-family: var(--mono);
+}
+#admin .jobHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#admin .jobHead strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#admin .jobSwitch {
+  --on: var(--mint);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  transition:
+    border-color 0.25s,
+    color 0.25s,
+    background-color 0.25s;
+}
+#admin .jobSwitch i {
+  position: relative;
+  width: 38px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dim) 28%, transparent);
+  overflow: hidden;
+  transition: background-color 0.3s;
+}
+#admin .jobSwitch i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--on) 65%, white), transparent);
+  transform: translateX(-100%);
+  opacity: 0;
+}
+#admin .jobSwitch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  transition:
+    transform 0.32s cubic-bezier(0.2, 1.4, 0.4, 1),
+    background-color 0.25s;
+}
+#admin .jobSwitch[aria-checked='true'] {
+  color: var(--on);
+  border-color: color-mix(in srgb, var(--on) 45%, var(--line));
+  background: color-mix(in srgb, var(--on) 9%, var(--surface));
+}
+#admin .jobSwitch[aria-checked='true'] i {
+  background: color-mix(in srgb, var(--on) 42%, transparent);
+}
+#admin .jobSwitch[aria-checked='true'] i::before {
+  opacity: 0.75;
+  animation: jobSwitchFlow 1.8s linear infinite;
+}
+#admin .jobSwitch[aria-checked='true'] i::after {
+  transform: translateX(18px);
+  background: var(--on);
+}
+#admin .jobSwitch:enabled:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--iris) 55%, var(--line));
+}
+#admin .jobSwitch.busy i::after {
+  animation: jobSwitchPulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes jobSwitchFlow {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes jobSwitchPulse {
+  to {
+    scale: 0.72;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #admin .jobSwitch i::before,
+  #admin .jobSwitch.busy i::after {
+    animation: none;
+  }
+}
+#admin .eventSource {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  margin: 0 0 8px;
+  padding: 0 9px 0 7px;
+  border: 1px solid color-mix(in srgb, var(--hot) 28%, var(--line));
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--hot) 8%, transparent);
+}
+#admin .eventSource svg {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  color: var(--hot);
+}
+#admin .eventSource span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#admin article > .eventSource {
+  display: flex;
+  width: max-content;
+}
+#admin .taskText > .eventSource {
+  display: flex;
+  width: max-content;
+}
+#admin .eventScope {
+  margin: 4px 0 12px;
+  color: var(--dim);
+}
+#admin .eventScope .eventSource {
+  margin: 0;
+}
+#admin article.leaving {
+  opacity: 0;
+  transform: translateX(16px);
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+#admin .flowState {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#admin .jobSwitch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+#admin .taskDecisions .taskNote {
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 360px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  transition:
+    border-color 0.25s,
+    background-color 0.25s;
+}
+#admin .taskDecisions .taskNote::placeholder {
+  color: var(--dim);
+}
+#admin .taskDecisions .taskNote:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--iris) 60%, var(--line));
+  background: color-mix(in srgb, var(--iris) 7%, var(--surface));
+}
+/* Side panel primary actions: flowing gradient and a single light sweep. No shadow, no lift. */
+:is(#admin, #drawer) .tool.primary {
+  --p1: #ff9459;
+  --p2: #f2602f;
+  --p3: #d6421f;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 0 18px;
+  border: 1px solid color-mix(in srgb, #ffd9bf 60%, var(--p2));
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  background-color: var(--p2);
+  background-image:
+    linear-gradient(180deg, rgb(255 255 255 / 0.32), rgb(255 255 255 / 0) 1.5px),
+    linear-gradient(105deg, var(--p1), var(--p2) 45%, var(--p3) 70%, var(--p1));
+  background-size:
+    100% 100%,
+    220% 100%;
+  background-position:
+    0 0,
+    0 0;
+  transition:
+    background-position 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
+    border-color 0.25s,
+    filter 0.15s;
+}
+:is(#admin, #drawer) .tool.primary::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.55) 50%, transparent 65%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+:is(#admin, #drawer) .tool.primary:enabled:hover {
+  background-color: var(--p2);
+  background-position:
+    0 0,
+    100% 0;
+  border-color: #ffe4d1;
+}
+:is(#admin, #drawer) .tool.primary:enabled:hover::after {
+  transform: translateX(110%);
+  transition: transform 0.75s cubic-bezier(0.35, 0.6, 0.25, 1);
+}
+:is(#admin, #drawer) .tool.primary:enabled:active {
+  background-color: var(--p3);
+  filter: saturate(1.15) brightness(0.96);
+}
+:is(#admin, #drawer) .tool.primary svg {
+  transition: transform 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+:is(#admin, #drawer) .tool.primary:enabled:hover svg {
+  transform: translateX(2px);
+}
+:is(#admin, #drawer) .tool.primary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--iris) 75%, transparent);
+  outline-offset: 2px;
+}
+:is(#admin, #drawer) .tool.primary:disabled {
+  filter: grayscale(0.35);
+  opacity: 0.6;
+}
+[data-theme='light'] :is(#admin, #drawer) .tool.primary {
+  --p1: #ff8f52;
+  --p2: #ee5a2a;
+  --p3: #cf3d1c;
+  border-color: color-mix(in srgb, #f26d36 55%, #ffd2b3);
+  color: #fff;
+}
+[data-theme='light'] :is(#admin, #drawer) .tool.primary:enabled:hover {
+  border-color: #f26d36;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#admin, #drawer) .tool.primary,
+  :is(#admin, #drawer) .tool.primary::after,
+  :is(#admin, #drawer) .tool.primary svg {
+    transition: none;
+  }
+}
+:is(#admin, #drawer) .tool.primary > canvas.btnFx {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }

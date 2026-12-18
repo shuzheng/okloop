@@ -132,3 +132,20 @@ test('batch references resolve to real IDs and malformed evidence never advances
   assert.equal((await call('work.detail', result.decisions[0].taskId)).events.length, 20)
   assert.equal((await call('flow.cursors', loop.id))[0].seq, 20)
 })
+
+test('lost cursor rows are repaired instead of silently skipping analysis', async (t) => {
+  const { call, push, loop, sql } = await flow(
+    t,
+    `const e=p.events[0];reply({decisions:[{action:'CREATE',key:'k',reason:'r',eventIds:[e.id],content:e.content,confirm:false}]})`,
+  )
+  push('CREATE 恢复后仍要分析', 1)
+  sql.prepare('DELETE FROM loop_event_cursors WHERE loop_id=?').run(loop.id)
+  const r = await call('flow.analyze', loop.id)
+  assert.notEqual(r.skipped, true)
+  assert.equal(r.decisions.length, 1)
+  assert.equal((await call('flow.cursors', loop.id))[0].seq > 0, true)
+  assert.equal(
+    sql.prepare("SELECT count(*) n FROM audit_log WHERE action='cursor_repair' AND target_id=?").get(loop.id).n,
+    1,
+  )
+})

@@ -12,31 +12,46 @@ function expand(value, format) {
   if (!logs?.length) throw Error('需要 OTLP JSON resourceLogs')
   return logs
 }
+const pick = (...values) => values.find((v) => (typeof v === 'string' && v.trim()) || typeof v === 'number')
+const TIME_KEYS = [
+  'occurredAt',
+  'ts',
+  'timestamp',
+  'messageTime',
+  'messageTimeReadable',
+  'committed_date',
+  'created_at',
+  'createdAt',
+  'time',
+  'date',
+]
+function eventTime(e) {
+  if (e.timeUnixNano) return Number(e.timeUnixNano) / 1e6
+  for (const key of [...TIME_KEYS, 'queriedAt']) {
+    const value = e[key]
+    if (value === undefined || value === null || value === '') continue
+    let ms = Number(value)
+    if (!Number.isFinite(ms)) ms = Date.parse(value)
+    if (!Number.isFinite(ms)) throw Error('事件时间无效 ' + key)
+    return ms < 1e11 ? ms * 1000 : ms
+  }
+  return Date.now()
+}
 function normalize(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.keys(e).length)
     throw Error('事件须为非空对象')
   const raw = JSON.stringify(e)
-  const time =
-    e.occurredAt ??
-    e.ts ??
-    e.timestamp ??
-    e.messageTime ??
-    e.committed_date ??
-    e.created_at ??
-    (e.timeUnixNano ? Number(e.timeUnixNano) / 1e6 : Date.now())
-  let ms = Number(time)
-  if (!Number.isFinite(ms)) ms = Date.parse(time)
-  if (!Number.isFinite(ms)) throw Error('事件时间无效')
-  if (ms < 1e11) ms *= 1000
   const content = e.text ?? e.content ?? e.message ?? e.body?.stringValue ?? e.url ?? raw
+  const body = typeof content === 'string' ? content : JSON.stringify(content)
+  const firstLine = body.split('\n').find((s) => s.trim())?.trim().slice(0, 60)
   return [
-    String(e.source ?? e.product ?? 'local'),
-    String(e.kind ?? e.type ?? e.event_type ?? 'event'),
+    String(pick(e.source, e.product) ?? 'local'),
+    String(pick(e.kind, e.type, e.event_type) ?? (e.messageId != null ? 'message' : 'event')),
     String(e.source_event_id ?? e.eventId ?? e.messageId ?? e.id ?? hash(raw)),
-    String(e.title ?? e.subject ?? e.app ?? e.kind ?? '事件'),
-    typeof content === 'string' ? content : JSON.stringify(content),
+    String(pick(e.title, e.subject, e.sessionName, e.app, e.kind, firstLine) ?? '事件'),
+    body,
     String(e.url || ''),
-    Math.trunc(ms),
+    Math.trunc(eventTime(e)),
     raw,
   ]
 }
@@ -323,6 +338,23 @@ module.exports = function (ctx) {
     ),
   )
   register('receiver.event', (id) => one('SELECT * FROM events WHERE id=?', id))
+  register('receiver.eventDelete', (id) => {
+    if (!id) throw Error('请指定事件 ID')
+    return atomic(() => {
+      const event = one('SELECT id,title,source,datasource_id,source_event_id FROM events WHERE id=?', id)
+      if (!event) throw Error('事件不存在')
+      exec('DELETE FROM task_events WHERE event_id=?', id)
+      exec('UPDATE tasks SET event_id=NULL WHERE event_id=?', id)
+      exec('DELETE FROM events WHERE id=?', id)
+      audit('delete', 'event', id, {
+        title: event.title,
+        source: event.source,
+        datasourceId: event.datasource_id,
+        sourceEventId: event.source_event_id,
+      })
+      return { id }
+    })
+  })
   register('receiver.events', (_, d) => {
     const clauses = ['1'],
       args = []
@@ -352,3 +384,4 @@ module.exports = function (ctx) {
     )
   })
 }
+module.exports.normalize = normalize
