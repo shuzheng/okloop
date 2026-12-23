@@ -53,6 +53,7 @@ function core(sql, agents) {
   require('./monitor')(context)
   let timer
   function begin(log) {
+    context.flow.start(log)
     timer = setInterval(() => {
       for (const fn of timers)
         try {

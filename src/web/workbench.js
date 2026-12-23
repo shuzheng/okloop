@@ -625,10 +625,12 @@ async function boot() {
       const b = canvas.getBoundingClientRect()
       W = b.width
       H = b.height
-      dpr = Math.min(2, devicePixelRatio || 1)
+      // Keep Retina sharpness on small canvases and bound the cost of large displays.
+      dpr = Math.min(2, devicePixelRatio || 1, Math.max(1, Math.sqrt(1800000 / (W * H))))
       vertical = matchMedia('(max-width:780px)').matches
-      canvas.width = Math.round(W * dpr)
-      canvas.height = Math.round(H * dpr)
+      const width = Math.round(W * dpr), height = Math.round(H * dpr)
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       X = W / 2
       ports = all('.node').map((e, i) => {
@@ -1153,25 +1155,44 @@ async function boot() {
         .join('') ||
       (live ? '<div class="empty">暂无运行记录</div>' : '<div class="empty">等待下一条模拟记录</div>')
     const activity = () => events.filter((e) => filter === -1 || e.kind === filter)
+    let previousRows = null
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
     function refreshLog() {
-      const feed = $('#events'),
-        html = eventsHTML(activity().slice(0, visibleEvents))
-      if (feed.innerHTML !== html) feed.innerHTML = html
+      const feed = $('#events')
+      const list = activity().slice(0, visibleEvents)
+      // Live row numbers change on every insertion. Track the underlying record instead.
+      const keys = list.map((e) => e.entry?.id ?? e.id)
+      const html = eventsHTML(list)
+      if (previousRows?.html === html && previousRows.keys[0] === keys[0]) return
+      const arrived = previousRows && keys.length && !previousRows.keys.includes(keys[0])
+      const retained = arrived ? keys.indexOf(previousRows.keys[0]) : -1
+      previousRows = { html, keys }
+      feed.innerHTML = html
+      if (!arrived || reducedMotion.matches || stage.hidden || document.hidden) return
+      const rows = feed.querySelectorAll('.line')
+      rows[0].animate([{ opacity: 0, transform: 'translateY(-7px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 350, easing: 'ease' })
+      // Slide the retained rows only when one new item pushed them down.
+      if (retained === 1) {
+        const shift = rows[0].offsetTop - rows[1].offsetTop
+        for (let i = 1; i < rows.length; i++)
+          rows[i].animate([{ transform: 'translateY(' + shift + 'px)' }, { transform: 'none' }],
+            { duration: 300, easing: 'cubic-bezier(.22,.7,.3,1)' })
+      }
     }
+    const tabs = $('.filters')
+    const tabIcons = ['activity', 'inbox', 'scan', 'bolt', 'spark']
+    tabs.innerHTML = ['全部', ...labels]
+      .map((s, k) => '<button data-filter="' + (k - 1) + '">' + icon(tabIcons[k]) + s + '</button>')
+      .join('')
     function selectFilter(f) {
+      if (filter !== f) previousRows = null
       filter = f
-      $('.filters').innerHTML = ['全部', ...labels]
-        .map(
-          (s, k) =>
-            '<button data-filter="' +
-            (k - 1) +
-            '" class="' +
-            (k - 1 === f ? 'chosen' : '') +
-            '">' +
-            s +
-            '</button>',
-        )
-        .join('')
+      for (const tab of tabs.children) {
+        const chosen = Number(tab.dataset.filter) === f
+        tab.classList.toggle('chosen', chosen)
+        tab.setAttribute('aria-pressed', String(chosen))
+      }
       refreshLog()
     }
     selectFilter(-1)
@@ -1467,8 +1488,8 @@ async function boot() {
         $('#roundState').textContent =
           busy >= 0
             ? phases[busy][0] + '中'
-            : snapshot.enabled && snapshot.scheduled !== false
-              ? '调度中'
+            : snapshot.enabled
+              ? '自动运行'
               : '仅手动'
         $('#roundNext').textContent = ''
         return
@@ -1624,11 +1645,18 @@ async function boot() {
         deadline = t
       } else queued = true
     }
+    let inView = true
+    const visibility = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting
+    })
+    visibility.observe(canvas)
     function tick(delta) {
       if (!live && !config.enabled) return
       t += delta
-      if (!live && t >= deadline) simulate()
-      updateRound()
+      if (!live) {
+        if (t >= deadline) simulate()
+        updateRound()
+      }
       for (let [el, end] of lit)
         if (t > end) {
           el.classList.remove('lit')
@@ -1646,7 +1674,7 @@ async function boot() {
           rotateAt += delta
         else if (t >= rotateAt) changePage(1)
       }
-      if (!stage.hidden) draw()
+      if (!stage.hidden && inView) draw()
     }
     const title = (n, d = '') => '<h2>' + n + '</h2><p>' + d + '</p>'
     const sub = (n) => '<h3>' + n + '</h3>'
@@ -1793,10 +1821,7 @@ async function boot() {
           title('0' + (idx + 1) + ' · ' + n, desc) +
           field('阶段状态', phaseState(idx)) +
           field('本机 Agent', config.agent) +
-          field(
-            '计划周期',
-            '每 ' + [config.analyzeMinutes, config.executeMinutes, config.evolveMinutes][idx] + ' 分钟',
-          ) +
+          field('触发条件', ['有未分析事件', '有待执行或已批准任务', '有新的经验依据'][idx]) +
           [
             field('已消费', fmt(analyzed()) + ' 条') +
               field('已入库待分析', fmt(stored() - analyzed()) + ' 条') +
@@ -2477,8 +2502,13 @@ async function boot() {
   let last = 0,
     wall = 0
   function frame(ms) {
+    if (ms - last < 1000 / 60 - 1) {
+      requestAnimationFrame(frame)
+      return
+    }
     if (ms - wall > 300 || !wall) {
-      $('#clock').textContent = clock()
+      const value = clock()
+      if ($('#clock').textContent !== value) $('#clock').textContent = value
       wall = ms
     }
     if (!paused) {
@@ -2529,26 +2559,6 @@ function mountEffects() {
   reduced.addEventListener('change', () => {
     if (reduced.matches) for (const animation of active) animation.cancel()
   })
-  let last = 0,
-    hue = 0
-  document.addEventListener(
-    'pointermove',
-    (e) => {
-      if (reduced.matches || e.pointerType !== 'mouse' || e.timeStamp - last < 18) return
-      last = e.timeStamp
-      spark(
-        e.target.closest('dialog') || document.body,
-        e.clientX,
-        e.clientY,
-        colors[Math.floor(hue++ / 5) % 3],
-        4,
-        0,
-        5,
-        290,
-      )
-    },
-    { passive: true },
-  )
   document.addEventListener(
     'pointerdown',
     (e) => {

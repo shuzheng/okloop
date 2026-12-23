@@ -237,6 +237,7 @@ module.exports = function (ctx) {
           )
           return counts
         })
+        if (result.added) ctx.flow.sourceAdded(c.id)
         for (const k of Object.keys(result)) total[k] += result[k]
         if (result.invalid || end === length) break
         start = end
@@ -300,7 +301,9 @@ module.exports = function (ctx) {
   ctx.push = (id, text, auth) => {
     if (!ctx.authorize(id, auth)) throw Error('认证失效')
     try {
-      return atomic(() => ingest(source(id), text))
+      const result = atomic(() => ingest(source(id), text))
+      if (result.added) ctx.flow.sourceAdded(id)
+      return result
     } catch (e) {
       problem(id, 'push', e)
       throw e

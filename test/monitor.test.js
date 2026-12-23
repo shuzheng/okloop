@@ -84,9 +84,6 @@ test('automatic pull and three scheduled phases operate without an open browser'
   await call('flow.update', loop.id, {
     enabled: true,
     trustExecutor: true,
-    analyzeMs: 1000,
-    executeMs: 1000,
-    evolveMs: 1000,
   })
   core.begin(assert.fail)
   const sleep = require('node:timers/promises').setTimeout
@@ -101,4 +98,87 @@ test('automatic pull and three scheduled phases operate without an open browser'
     ['analyze', 'execute', 'evolve'],
   )
   assert.equal((await call('monitor.overview')).success, 1)
+})
+
+const sleep = require('node:timers/promises').setTimeout
+async function until(check) {
+  for (let i = 0; i < 200; i++) {
+    if (await check()) return
+    await sleep(50)
+  }
+  assert.fail('Timed out waiting for automatic Loop work')
+}
+
+test('push, enable and approval wake a Loop without timers or idle runs', async (t) => {
+  const { call, core, push, loop, sql } = await flow(t, `
+    if (p.stage === 'analyze') reply({decisions: p.events.map(e => ({
+      action:'CREATE', key:e.id, content:'review', confirm:true, eventIds:[e.id], reason:'sample'
+    }))})
+    else reply({status:'succeeded',result:'done'})
+  `)
+  core.begin(assert.fail)
+  push('one', 1)
+  push('two', 2)
+  await new Promise(setImmediate)
+  assert.deepEqual(await call('flow.history', loop.id), [])
+  const cfg = await call('flow.update', loop.id, {enabled:true, trustExecutor:true, evolveAgent:''})
+  assert.equal('analyzeMs' in cfg, false)
+  const all = () => call('work.list', loop.id)
+  await until(async () => (await all()).length === 2)
+  const tasks = await all()
+  assert.ok(tasks.every(t => t.status === 'waiting_hitl'))
+  await call('work.approve', tasks[0].id)
+  await until(async () => (await all()).some(t => t.status === 'succeeded'))
+  push('three', 3)
+  push('three', 3)
+  await until(async () => (await all()).length === 3)
+  await sleep(1100)
+  assert.deepEqual(sql.prepare('SELECT stage FROM phase_runs ORDER BY rowid').all().map(r => r.stage),
+    ['analyze','analyze','execute','analyze'])
+})
+
+test('startup ignores legacy intervals, failed analysis backs off without advancing', async (t) => {
+  const { call, loop, sql, core, push } = await flow(t, "console.log('bad reply')")
+  sql.prepare(`UPDATE flow_config SET config=json_set(config,'$.enabled',json('true'),'$.analyzeMs',0,'$.evolveAgent','')`).run()
+  push('queued', 1)
+  const errors = []
+  core.begin(e => errors.push(e))
+  await until(() => errors.length === 1)
+  push('more', 2)
+  await sleep(1100)
+  assert.equal((await call('flow.history', loop.id)).length, 1)
+  assert.equal((await call('flow.cursors', loop.id))[0].seq, 0)
+  assert.equal('analyzeMs' in (await call('flow.list'))[0], false)
+})
+
+test('manual round stays serial with automatic wake enabled', async (t) => {
+  const { call, loop, core, push } = await flow(t, `
+    if(p.stage==='analyze')reply({decisions:[{action:'IGNORE',eventIds:['E1'],reason:'sample'}]})
+    else reply({lessons:[]})
+  `)
+  await call('flow.update',loop.id,{enabled:true})
+  core.begin(assert.fail)
+  push('manual',1)
+  const result = await call('flow.round',loop.id)
+  assert.deepEqual(result.map(r=>r.skipped),[false,true,false])
+  await new Promise(setImmediate)
+  assert.equal((await call('flow.history',loop.id)).length,3)
+})
+
+test('pause during analysis lets the current call finish and holds the rest until resume', async (t) => {
+  const { call, loop, core, push } = await flow(t, `
+    setTimeout(()=>reply({decisions:[{action:'IGNORE',eventIds:['E1'],reason:'sample'}]}), 250)
+  `)
+  await call('flow.update', loop.id, { enabled:true, evolveAgent:'' })
+  core.begin(assert.fail)
+  push('a', 1)
+  push('b', 2)
+  const history = () => call('flow.history', loop.id)
+  await until(async () => (await history())[0]?.status === 'running')
+  await call('flow.update', loop.id, { enabled:false })
+  await until(async () => (await history())[0]?.status === 'succeeded')
+  await sleep(150)
+  assert.equal((await history()).length, 1)
+  await call('flow.update', loop.id, { enabled:true })
+  await until(async () => (await history()).filter(r=>r.status==='succeeded').length===2)
 })

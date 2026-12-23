@@ -61,7 +61,9 @@ function validate(decisions, events) {
 module.exports = function (ctx) {
   const { one, query, exec, register, atomic, agents, personal, audit, ulid } = ctx
   const running = new Set(),
-    due = new Map(),
+    retries = new Map(),
+    nextStage = new Map(),
+    ready = {},
     handlers = {}
   const defaults = {
     name: '',
@@ -74,14 +76,21 @@ module.exports = function (ctx) {
     trustExecutor: false,
   }
   for (const stage of stages)
-    Object.assign(defaults, { [stage + 'Agent']: '', [stage + 'Prompt']: '', [stage + 'Ms']: 0 })
+    Object.assign(defaults, { [stage + 'Agent']: '', [stage + 'Prompt']: '' })
+  function config(row) {
+    const c = { ...defaults, ...JSON.parse(row.config) }
+    // Old databases may still contain timer settings. Never use them to gate work.
+    for (const stage of stages) delete c[stage + 'Ms']
+    return c
+  }
   function get(id) {
     const row = one('SELECT config FROM flow_config WHERE id=?', id)
     if (!row) throw Error('Loop 不存在')
-    return { ...defaults, ...JSON.parse(row.config) }
+    return config(row)
   }
   function save(id, d) {
-    if (running.has(id)) throw Error('Loop 正在运行')
+    if (running.has(id) && !(d.enabled === false && Object.keys(d).length === 1))
+      throw Error('Loop 正在运行')
     const c = id ? get(id) : { ...defaults, id: ulid() }
     const previousFirst = c.first
     for (const [k, v] of Object.entries(d)) {
@@ -101,11 +110,6 @@ module.exports = function (ctx) {
     )
       throw Error('请检查名称、数据源、分析 Agent 和批量 1–100')
     personal.get(c.skillId)
-    for (const stage of stages) {
-      const ms = c[stage + 'Ms']
-      if (!Number.isSafeInteger(ms) || (ms !== 0 && ms < 1000) || (ms && !c[stage + 'Agent']))
-        throw Error('周期为 0 或至少 1000 ms，调度需指定 Agent')
-    }
     const now = Date.now()
     atomic(() => {
       exec(
@@ -113,9 +117,9 @@ module.exports = function (ctx) {
         c.id,
         c.name,
         c.analyzePrompt,
-        c.analyzeMs,
+        null,
         c.batch,
-        c.executeMs,
+        null,
         now,
         now,
       )
@@ -137,7 +141,7 @@ module.exports = function (ctx) {
           c.first === 'now'
             ? one('SELECT coalesce(max(rowid),0) n FROM events WHERE datasource_id=?', source).n
             : 0
-        bound += exec(
+        const inserted = exec(
           'INSERT INTO loop_event_cursors(id,loop_id,datasource_id,updated_at,seq) VALUES(?,?,?,?,?) ON CONFLICT(loop_id,datasource_id) DO NOTHING',
           ulid(),
           c.id,
@@ -145,12 +149,16 @@ module.exports = function (ctx) {
           now,
           start,
         ).changes
+        bound += inserted
+        if (inserted && start)
+          exec('INSERT OR IGNORE INTO evolution_offsets VALUES(?,?,?)', c.id, source, start)
       }
       if (id && previousFirst !== c.first && !bound)
         throw Error('首次范围仅适用于首次绑定的数据源，不能重置已有游标')
       audit(id ? 'update' : 'create', 'flow', c.id, d)
     })
-    for (const s of stages) due.delete(c.id + s)
+    reset(c.id)
+    wake(c.id)
     return c
   }
   // A bound source must always have a cursor. Recreate lost rows instead of silently skipping.
@@ -287,6 +295,13 @@ module.exports = function (ctx) {
     })
     return detail
   }
+  ready.analyze = (c) => {
+    repairCursors(c)
+    return c.sourceIds.some((source) => one(
+      'SELECT 1 FROM loop_event_cursors x JOIN events e ON e.datasource_id=x.datasource_id AND e.rowid>x.seq WHERE x.loop_id=? AND x.datasource_id=? LIMIT 1',
+      c.id, source,
+    ))
+  }
   handlers.analyze = analyze
   async function run(id, stage) {
     const c = get(id)
@@ -310,16 +325,23 @@ module.exports = function (ctx) {
     try {
       const r = await handlers[stage](c, record)
       if (!saved) record(r.skipped ? 'skipped' : 'succeeded', r)
+      retries.delete(id + stage)
       return r
     } catch (e) {
+      if (c.enabled) {
+        const delay = Math.min(300000, (retries.get(id + stage)?.delay || 2500) * 2)
+        retries.set(id + stage, { id, delay, at: Date.now() + delay })
+      }
       record('failed', { error: e.message })
       throw e
     } finally {
       running.delete(id)
+      nextStage.set(id, (stages.indexOf(stage) + 1) % stages.length)
+      wake(id)
     }
   }
   exec("UPDATE phase_runs SET status='interrupted',ended=? WHERE status='running'", Date.now())
-  const list = () => query('SELECT config FROM flow_config').map((r) => JSON.parse(r.config))
+  const list = () => query('SELECT config FROM flow_config').map(config)
   register('flow.list', list)
   register('flow.create', (_, d) => save(null, d))
   register('flow.update', save)
@@ -327,6 +349,7 @@ module.exports = function (ctx) {
     if (running.has(id) || one('SELECT 1 FROM tasks WHERE loop_id=?', id))
       throw Error('请停用有历史任务的 Loop')
     exec('DELETE FROM loops WHERE id=?', id)
+    reset(id)
     audit('delete', 'flow', id)
     return { id }
   })
@@ -338,27 +361,64 @@ module.exports = function (ctx) {
   )
   register('flow.cursors', (id) => query('SELECT * FROM loop_event_cursors WHERE loop_id=?', id))
   for (const stage of stages) register('flow.' + stage, (id) => run(id, stage))
-  ctx.every(() => {
-    for (const c of list())
-      if (c.enabled && !running.has(c.id)) {
-        const next = stages
-          .filter((s) => handlers[s] && c[s + 'Ms'])
-          .map((s) => {
-            const k = c.id + s
-            if (!due.has(k))
-              due.set(
-                k,
-                (one('SELECT max(started) t FROM phase_runs WHERE loop_id=? AND stage=?', c.id, s).t ||
-                  Date.now()) + c[s + 'Ms'],
-              )
-            return { s, k, at: due.get(k) }
-          })
-          .sort((a, b) => a.at - b.at)[0]
-        if (next && next.at <= Date.now()) {
-          due.set(next.k, Date.now() + c[next.s + 'Ms'])
-          ctx.track(() => run(c.id, next.s)).catch(() => {})
-        }
-      }
+  // Keep a manual round together. Automatic work resumes after the last stage.
+  register('flow.round', async (id) => {
+    const c = get(id)
+    const results = []
+    for (const stage of stages) {
+      if (ctx.stopping() || (c.enabled && !get(id).enabled)) break
+      if (!c[stage + 'Agent']) continue
+      const r = await run(id, stage)
+      results.push({ stage, skipped: !!r.skipped })
+    }
+    return results
   })
-  ctx.flow = { get, handlers, jsonReply, validate, list }
+
+  const queued = new Set()
+  let report
+  function reset(id) {
+    nextStage.delete(id)
+    for (const stage of stages) retries.delete(id + stage)
+  }
+  function start(log = console.error) {
+    report = log
+    for (const c of list()) if (c.enabled) wake(c.id)
+  }
+  function sourceAdded(source) {
+    if (!report) return
+    for (const row of query('SELECT loop_id FROM loop_datasources WHERE datasource_id=?', source))
+      wake(row.loop_id)
+  }
+  // Coalesce committed writes. A running stage always checks again on completion.
+  function wake(id) {
+    if (!report || ctx.stopping() || queued.has(id) || running.has(id)) return
+    queued.add(id)
+    setImmediate(() => {
+      queued.delete(id)
+      if (ctx.stopping() || running.has(id)) return
+      ctx.track(() => {
+        const row = one('SELECT config FROM flow_config WHERE id=?', id)
+        if (!row || running.has(id) || ctx.stopping()) return
+        const c = config(row)
+        if (!c.enabled) return
+        // Rotate after each batch so a busy input cannot starve downstream stages.
+        const start = nextStage.get(id) || 0
+        for (let i = 0; i < stages.length; i++) {
+          const stage = stages[(start + i) % stages.length]
+          if (!c[stage + 'Agent'] || retries.get(id + stage)?.at > Date.now()) continue
+          if (ready[stage](c)) return run(id, stage)
+        }
+        nextStage.delete(id)
+      }).catch(report)
+    })
+  }
+  // Only failed stages have a timer. Idle Loops never poll or invoke an Agent.
+  ctx.every(() => {
+    for (const retry of retries.values()) {
+      if (!retry.at || retry.at > Date.now()) continue
+      retry.at = 0
+      wake(retry.id)
+    }
+  })
+  ctx.flow = { get, handlers, ready, jsonReply, validate, list, start, wake, sourceAdded }
 }

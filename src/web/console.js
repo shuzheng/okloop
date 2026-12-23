@@ -371,7 +371,7 @@ function mountConsole() {
     const items = await call('flow.list')
     page(
       'Loop · 本机',
-      '<p>同一 Loop 按到期顺序串行运行。周期为 0 时只手动触发。打开开关后，自动调用 Agent 可能产生费用。</p>',
+      '<p>启用后，有积压的阶段会自动运行。同一 Loop 串行处理，待确认任务获批后才执行。调用 Agent 可能产生费用。</p>',
       flows,
     )
     buttons({ '创建 Loop': () => editFlow({}) }).firstElementChild.classList.add('primary')
@@ -388,29 +388,16 @@ function mountConsole() {
             if (dialog.open && opened === OkAdmin.version()) inspect(title + '结果', r, flows)
           }
       const row = document.createElement('article')
-      const scheduled = Object.keys(stageNames).some((stage) => f[stage + 'Ms'] > 0)
       row.className = 'flowCard'
-      row.innerHTML = `<div class="flowTitle"><strong>${esc(f.name)}</strong>${
-        scheduled ? '' : '<span class="flowState"><span class="stateTag" data-state="paused">仅手动</span></span>'
-      }</div>
-        <p>${f.sourceIds.length} 个数据源 · 每批 ${f.batch} 条</p>`
-      const toggle = enableSwitch(
+      row.innerHTML = `<div class="flowTitle"><strong>${esc(f.name)}</strong></div>
+        <p>${f.sourceIds.length} 个数据源 · 每批 ${f.batch} 条 · ${Object.keys(actions).join(' → ')}</p>`
+      enableSwitch(
         row.firstElementChild,
         f,
         f.name,
         (on) => call('flow.update', f.id, { enabled: on }),
         () => window.dispatchEvent(new Event('okloop-stage-start')),
       )
-      if (!scheduled) {
-        toggle.disabled = true
-        toggle.title = '先在「编辑」里为至少一个阶段设置周期'
-        row.querySelector('.flowState').append(toggle)
-      }
-      if (!scheduled)
-        row.insertAdjacentHTML(
-          'beforeend',
-          '<p>三个阶段周期均为 0。点击「分析」手动试跑，或在「编辑」里设置周期后打开右侧开关。</p>',
-        )
       body.append(row)
       if (Object.keys(actions).length) {
         const stages = buttons(actions, row)
@@ -467,7 +454,7 @@ function mountConsole() {
     ])
     page(
       '配置 Loop',
-      '<p>数据源可多选。首次范围只作用于新绑定的源。Agent 将收到所选事件和个人 Skill 上下文。</p>',
+      '<p>首次范围仅用于新绑定的数据源。分析 Agent 必选，执行和进化留空时跳过对应阶段。启用后将自动处理已有积压，Agent 会收到事件与个人 Skill 上下文。</p>',
     )
     buttons({ 返回: flows })
     const fields = [
@@ -489,12 +476,9 @@ function mountConsole() {
       fields.push(
         [key + 'Agent', label + ' Agent', [['', '请选择'], ...options(agents)]],
         [key + 'Prompt', label + '提示词', 'area'],
-        [key + 'Ms', label + '周期 ms', 'number', 0],
       )
     fields.push(['trustExecutor', '信任自定义执行器', 'checkbox'], ['enabled', '启动运行', 'checkbox'])
     form(fields, f, async (data) => {
-      if (data.enabled && !Object.keys(stageNames).some((stage) => data[stage + 'Ms'] > 0))
-        throw Error('请至少为一个阶段设置周期（至少 1000 ms），或取消勾选「启动运行」后手动运行。')
       await save('flow', f, data)
       await flows()
     })
@@ -528,10 +512,41 @@ function mountConsole() {
     const text = t.uncertain ? '需核对' : states[status] || status
     return `<span class="stateTag" data-state="${esc(status)}">${esc(text)}</span>`
   }
+  // Keep the original task untouched for editing, approval and execution.
+  function taskCopy(content) {
+    const raw = content.trim()
+    const prefix = raw.match(/^来源[：:][ \t]*([^。；\n]{1,48})[。；\n]+\s*(?=\S)/)
+    const source = prefix?.[1].trim()
+    const text = source ? raw.slice(prefix[0].length) : raw
+    const glyph = /企信|微信|消息/.test(source) ? 'chat' : /GitLab/i.test(source) ? 'git'
+      : /邮件/.test(source) ? 'mail' : /告警/.test(source) ? 'activity' : 'db'
+    const chip = source
+      ? '<span class="eventSource">' + icon(glyph) + '<span>' + esc(source) + '</span></span>'
+      : ''
+    const split = text.search(/[。\n]/)
+    let title = split > 0 ? text.slice(0, split) : text
+    const rest = split > 0 ? text.slice(split + 1).trim() : ''
+    const scope = title.match(/^(.{0,12}?)\s*([\w.-]+)\s+集群\s*([\w.-]+)\s+命名空间下\s*([\w.-]+)\s+(.+)$/)
+    let context = ''
+    if (scope) {
+      title = scope[1] + scope[5]
+      context = '<span class="taskScope">' +
+        ['集群', '命名空间', '组件'].map((label, i) =>
+          '<span>' + label + ' <code>' + esc(scope[i + 2]) + '</code></span>'
+        ).join('') + '</span>'
+    }
+    const steps = rest.split(/\n+|(?<=[。；])|，(?=确认|提出|核对|检查|验证|修复|排查)/)
+      .map((line) => line.trim()).filter(Boolean)
+    const notes = steps.length ? '<span class="taskSteps">' + steps.map((line) =>
+      '<span>' + esc(line) + '</span>').join('') + '</span>' : ''
+    return { chip, body: '<span class="taskTitle">' + esc(title) + '</span>' + context + notes }
+  }
   function taskRow(t, back) {
     const row = document.createElement('button')
     row.className = 'taskRow'
-    row.innerHTML = stateTag(t) + '<span>' + esc(t.content) + '</span>' + icon('right')
+    const copy = taskCopy(t.content)
+    row.innerHTML = '<span class="taskMeta">' + stateTag(t) + copy.chip + '</span>' +
+      '<span class="taskCopy">' + copy.body + '</span>' + icon('right')
     row.title = t.content
     row.onclick = handle(() => taskDetail(t.id, back))
     body.append(row)
@@ -580,7 +595,7 @@ function mountConsole() {
     const rows = await call(waiting ? 'work.inbox' : 'work.list', null, { offset })
     page(
       waiting ? '待我确认' : '任务中心',
-      '<p>按 Loop 分组。审批后由下一轮执行，运行中断时请先核对外部状态。</p>',
+      '<p>按 Loop 分组。已启用且配置执行 Agent 的 Loop 会自动处理已批准任务，运行中断时请先核对外部状态。</p>',
       () => work(waiting, offset),
       'work:' + waiting + ':' + offset,
     )
@@ -601,10 +616,11 @@ function mountConsole() {
   }
   async function taskDetail(id, back) {
     const [t] = await Promise.all([call('work.detail', id), loadSources()])
+    const copy = taskCopy(t.content)
     page(
       '任务详情',
-      `<div class="taskSummary">${stateTag(t)}<time>${date(t.updated_at)}</time></div>
-      <div class="taskBody">${esc(t.content)}</div>` +
+      `<div class="taskSummary"><span class="taskMeta">${stateTag(t)}${copy.chip}</span><time>${date(t.updated_at)}</time></div>
+      <div class="taskBody">${copy.body}</div>` +
         (t.error || t.result
           ? `<div class="taskResult"><b>${t.error ? '异常信息' : '执行结果'}</b><p>${esc(t.error || t.result)}</p></div>`
           : ''),
@@ -781,7 +797,7 @@ function mountConsole() {
       const stages = (f) => Object.keys(stageNames).filter((k) => f[k + 'Agent'])
       page(
         '运行一轮',
-        '<p>依次触发以下真实阶段，包括仅手动运行的 Loop。可能调用模型、执行任务及写入个人 Skill。定时计划保持不变。</p>',
+        '<p>依次触发以下真实阶段，包括仅手动运行的 Loop。可能调用模型、执行任务及写入个人 Skill。运行后保留原有启用状态。</p>',
       )
       for (const f of selected)
         card(
@@ -801,14 +817,13 @@ function mountConsole() {
             const runButton = document.querySelector('#run')
             runButton?.classList.add('running')
             try {
-              for (const f of selected)
-                for (const k of stages(f)) {
-                  const pending = call('flow.' + k, f.id)
-                  window.dispatchEvent(new Event('okloop-stage-start'))
-                  const r = await pending
-                  results.push(f.name + ' · ' + stageNames[k] + (r.skipped ? ' · 无增量' : ' · 已结束'))
-                  await refresh()
-                }
+              for (const f of selected) {
+                const pending = call('flow.round', f.id)
+                window.dispatchEvent(new Event('okloop-stage-start'))
+                for (const r of await pending)
+                  results.push(f.name + ' · ' + stageNames[r.stage] + (r.skipped ? ' · 无增量' : ' · 已结束'))
+                await refresh()
+              }
             } finally {
               runButton?.classList.remove('running')
             }

@@ -204,6 +204,7 @@ module.exports = function (ctx) {
     )
     return { updates, events, decisions, executions, feedback }
   }
+  flow.ready.evolve = (c) => gather(c).updates.length > 0
   flow.handlers.evolve = async (c, record) => {
     const { updates, ...input } = gather(c)
     if (!updates.length) return { skipped: true }

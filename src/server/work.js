@@ -63,6 +63,7 @@ module.exports = function (ctx) {
         )
         audit(action, 'task', id, { ...d, from: row.status, to: next })
         if (row.status === 'running') active.get(id)?.cancel()
+        flow.wake(row.loop_id)
         return task(id)
       }),
     )
@@ -198,6 +199,8 @@ module.exports = function (ctx) {
     })
     return { id: t.id, status, logId: id }
   }
+  flow.ready.execute = (c) =>
+    one("SELECT 1 FROM tasks WHERE loop_id=? AND status IN ('approved','pending') LIMIT 1", c.id)
   flow.handlers.execute = async (c) => {
     const rows = query(
       "SELECT id FROM tasks WHERE loop_id=? AND status IN ('approved','pending') ORDER BY status='approved' DESC,rowid LIMIT ?",
@@ -217,7 +220,7 @@ module.exports = function (ctx) {
       throw Error('自定义执行程序或附加参数需显式信任')
     const results = []
     for (const row of rows) {
-      if (ctx.stopping()) break
+      if (ctx.stopping() || (c.enabled && !flow.get(c.id).enabled)) break
       const t = task(row.id)
       if (!['approved', 'pending'].includes(t.status)) continue
       const result = await execute(c, t)

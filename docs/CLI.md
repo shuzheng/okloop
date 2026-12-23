@@ -38,7 +38,7 @@ node bin/okloop.js start
 | --- | --- |
 | sources | 增删改查、enable、disable。pull 需要 path。push 可配置格式，页面展示模拟接入地址 |
 | schedules | 增删改查、enable、disable、run。配置固定分钟间隔、关联源、Shell 命令或 Agent 提示词 |
-| loops | 增删改查、enable、disable、run。sourceIds 顺序控制数据源展示，pins 最多三项。可配置本机 Agent、提示词、Skill、分析上限和三个阶段的周期 |
+| loops | 增删改查、enable、disable、run。sourceIds 顺序控制数据源展示，pins 最多三项。可配置本机 Agent、提示词、Skill 和分析上限 |
 | skills | 增删改查，包括目录、只读文件、进化审批偏好 |
 | tasks | 增删改查，approve、reject、retry、run。只能编辑待执行或待确认任务的标题和说明。创建时可选择 pending 或 waiting_hitl |
 | events | create、list、get。追加事件会增加该源的采集计数 |
@@ -160,7 +160,7 @@ okloop core personal.create --json '{"name":"me","root":"/absolute/path"}' 导�
 
 ## v0.7.0 Loop 分析
 
-okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","batch":20,"first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt、Ms。周期为 0 仅手动执行，其他至少 1000 ms。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，覆盖本批全部事件。每批 1 至 100 条，提示词总长上限 65536 字符，超限时调小批量。
+okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","batch":20,"first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt。启用后按积压自动串行处理，未配置 Agent 的阶段跳过。旧配置中的周期不再生效，包括原先设为 0 的阶段。flow.round ID 手动运行一轮。阶段异常时自动重试间隔从 5 秒递增至最多 5 分钟，失败任务仍需人工重试。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，覆盖本批全部事件。每批 1 至 100 条，提示词总长上限 65536 字符，超限时调小批量。
 
 ## v0.8.0 任务执行
 

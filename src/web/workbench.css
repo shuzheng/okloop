@@ -3277,14 +3277,16 @@ button.sideRow:hover {
 @media (min-width: 781px) {
   [data-ref='inputs'].few {
     grid-template-rows: 24px repeat(var(--slots), minmax(0, 1fr));
-    height: calc(25% + var(--slots) * 10%);
+    height: min(90%, calc(24px + var(--slots) * (104px + clamp(8px, 1.33vh, 17px))));
     top: 50%;
     transform: translateY(-50%);
     bottom: auto;
   }
   [data-ref='inputs'].few .node {
+    height: 100%;
     max-height: 104px;
     align-self: center;
+    row-gap: clamp(7px, 1vh, 12px);
     width: 100%;
   }
 }
@@ -3677,33 +3679,78 @@ button.sideRow:hover {
 .taskRow {
   width: 100%;
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr) 16px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 16px;
   gap: 10px;
   text-align: left;
-  padding: 15px 0;
+  padding: 18px 4px;
   border-bottom: 1px solid var(--line);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
-.taskRow .stateTag {
-  justify-self: start;
-}
-.taskRow span:nth-child(2) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.taskRow svg,
-.taskSummary time {
+.taskRow > svg {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
   color: var(--dim);
 }
-.taskRow:hover,
-.taskRow:hover svg {
+.taskRow:hover .taskTitle, .taskRow:hover > svg {
   color: var(--iris);
 }
+.taskMeta, .taskScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+#admin .taskMeta .eventSource { margin: 0 }
+.taskCopy, .taskBody {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.taskTitle { font-weight: 600; color: var(--text) }
+.taskRow .taskTitle, .taskRow .taskSteps {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.taskScope {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.taskScope code {
+  color: var(--sub);
+  font: 12px ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.taskSteps {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 400;
+  line-height: 1.75;
+}
+.taskSteps > span {
+  display: block;
+  padding-left: 14px;
+  position: relative;
+}
+.taskSteps > span::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--iris);
+  position: absolute;
+  left: 1px;
+  top: .7em;
+}
+.taskRow .taskSteps { -webkit-line-clamp: 5 }
+.taskBody .taskSteps { font-size: 14px }
+.taskBody .taskSteps > span + span { margin-top: 6px }
+.taskSummary time { color: var(--dim) }
 .taskSummary,
 .flowTitle {
   display: flex;
@@ -4215,4 +4262,50 @@ button.sideRow:hover {
   #run.fxRunning :is(svg, span) {
     animation: none;
   }
+}
+
+/* Inline activity navigation mirrors the management toolbar. */
+.liveFeed .filters {
+  gap: 1px;
+  justify-content: space-between;
+}
+.liveFeed .filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px;
+  font-size: 12px;
+  white-space: nowrap;
+  position: relative;
+  color: var(--dim);
+  background: transparent;
+  transition: color .18s;
+}
+.liveFeed .filters button svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.liveFeed .filters button:is(:hover, :focus-visible, .chosen) {
+  color: var(--hot);
+  background: transparent;
+}
+.liveFeed .filters button.chosen::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 12%;
+  right: 12%;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+@media (max-width: 1239px) {
+  .liveFeed .filters button { padding-inline: 5px }
+}
+@media (max-width: 540px) {
+  .liveFeed { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto }
+  .liveFeed .filters { margin: 0; width: 100% }
+  .liveFeed .filters button { padding-inline: 1px }
 }

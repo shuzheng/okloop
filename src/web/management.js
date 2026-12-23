@@ -41,9 +41,6 @@ const OkAdmin = (() => {
     status: '初始状态',
     approval: '进化前人工确认',
     limit: '每个数据源单轮条数',
-    analyzeMinutes: '分析间隔（分钟）',
-    executeMinutes: '执行间隔（分钟）',
-    evolveMinutes: '进化间隔（分钟）',
   }
   const words = {
     file: '文件',

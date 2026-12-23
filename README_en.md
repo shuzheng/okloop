@@ -15,7 +15,7 @@ Imagine a teammate reports a failed build in the morning, adds reproduction step
 ## Highlights
 
 - **Keep your existing collectors.** Read JSONL files or push JSON, JSONL and OTLP JSON logs over authenticated HTTP. Schedule scripts or agents with cron expressions or fixed intervals.
-- **Reuse events across Loops.** Each Loop tracks its own position in the event stream and has its own agents, prompts and schedules.
+- **Reuse events across Loops.** Each Loop tracks its own position in the event stream and has its own agents and prompts. Enabled Loops wake when work is available.
 - **Review work in progress.** Tasks can pause at creation or during execution. Add context, edit, approve or reject them. If a run is interrupted and its outcome is uncertain, OkLoop asks you to verify it.
 - **Keep lessons in files you control.** Inspect proposed changes against supporting evidence before writing them. Protect read-only paths, roll back edits and opt into Git commits or pushes.
 - **Use a dashboard or automate with JSON.** Track backlogs, stage activity, task outcomes and trends. Other agents can manage OkLoop through the CLI. Replay events in Playground using local rules or recorded model decisions.
@@ -67,7 +67,7 @@ The first pull should return `data.added` equal to `1`, the second `0`. The sear
 
    > Focus on build failures. Group messages by project and build number. Update the existing task when new details arrive. Cancel unexecuted tasks when the build recovers. Require my approval for every new task.
 
-5. Review the evidence under **任务中心** (task center) and approve a task. Configure an execution agent and run the execution stage manually. Optionally configure an evolution agent and review its proposed changes under **个人 Skill**. Enable schedules once you are happy with the results.
+5. Review the evidence under **任务中心** (task center) and approve a task. Configure an execution agent and run the execution stage manually. Optionally configure an evolution agent and review its proposed changes under **个人 Skill**. Enable the Loop once you are happy with the results.
 
 ## Design principles
 
@@ -76,7 +76,7 @@ The first pull should return `data.added` equal to `1`, the second `0`. The sear
 | Separate collection from processing | The scheduler runs scripts or agents. The receiver turns files or HTTP requests into events. Existing collectors can run independently. |
 | Recover from interruptions | SQLite commits each file cursor with its events and each analysis cursor with its task decisions. External actions cannot be rolled back with SQLite, so uncertain outcomes require human review. |
 | Distinguish records from lessons | SQLite stores events, tasks and logs. Analysis and execution read your personal Skill. The evolution stage proposes edits to a dedicated file. |
-| Grant permissions explicitly | Choose agents, prompts and schedules for each stage. Configure execution permissions, approvals, file writes and Git pushes separately. |
+| Grant permissions explicitly | Choose agents and prompts for each stage. Configure execution permissions, approvals, file writes and Git pushes separately. |
 
 ## Common commands
 
