@@ -373,10 +373,13 @@ h1 {
   stroke-width: 2;
 }
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 0.5px solid color-mix(in srgb, var(--line) 55%, transparent);
   border-radius: 16px;
   overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
 }
 [data-ref='stage'] {
   isolation: isolate;
@@ -2103,7 +2106,7 @@ button.sideRow:hover {
   min-width: 0;
   min-height: 0;
   padding: 0 clamp(13px, 1vw, 22px);
-  border-left: 1px solid var(--line);
+  border-left: 0.5px solid color-mix(in srgb, var(--line) 50%, transparent);
   background: linear-gradient(125deg, #858cff05, transparent);
 }
 .liveFeed {
@@ -2167,7 +2170,7 @@ button.sideRow:hover {
   background: #9292ab08;
 }
 .queue {
-  border-block-start: 1px solid var(--line);
+  border-block-start: 0;
   padding: 10px 0 8px;
 }
 .queueHead {
@@ -2758,12 +2761,12 @@ button.sideRow:hover {
     gap: 18px;
     padding: 0 16px;
     border: 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid color-mix(in srgb, var(--line) 50%, transparent);
   }
   .queue {
     grid-area: 1/2;
     border: 0;
-    border-left: 1px solid var(--line);
+    border-left: 0.5px solid color-mix(in srgb, var(--line) 50%, transparent);
     padding: 7px 0 6px 16px;
   }
   .liveFeed {
@@ -4916,69 +4919,58 @@ button.sideRow:hover {
 }
 #admin .formTabs {
   position: relative;
+  isolation: isolate;
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  margin: 4px 0 18px;
-  border: 1px solid var(--line);
+  gap: 2px;
+  padding: 0 0 2px;
+  margin: 8px 0 18px;
+  border: 0;
   border-radius: 8px;
-  background: var(--bg);
+  background: transparent;
   overflow-x: auto;
 }
 #admin .formTabs button {
+  --accent: var(--hot);
   flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 8px 14px;
+  gap: 5px;
+  padding: 7px 12px;
   border-radius: 8px;
-  color: var(--sub);
+  color: var(--dim);
+  background: transparent;
   font-size: 13px;
+  white-space: nowrap;
   position: relative;
   z-index: 1;
-  transition: color 0.25s;
+  transition: color 0.18s, background-color 0.18s;
 }
 #admin .formTabInk {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
+  top: 0;
+  bottom: 2px;
+  left: 0;
   width: 0;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--hot) 13%, transparent);
-  border: 1px solid color-mix(in srgb, var(--hot) 32%, transparent);
-  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  transition: transform 0.45s cubic-bezier(0.34, 1.4, 0.5, 1), width 0.45s cubic-bezier(0.34, 1.4, 0.5, 1);
   pointer-events: none;
-  overflow: hidden;
-}
-#admin .formTabInk::after {
-  content: '';
-  position: absolute;
-  left: 22%;
-  right: 22%;
-  bottom: 1px;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--hot), transparent);
-  animation: tabGlow 2.4s ease-in-out infinite;
 }
 #admin .formTabInk.still {
   transition: none;
 }
 #admin .formTabs button svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 #admin .formTabs button small {
   font: 11px var(--mono);
-  color: var(--dim);
-}
-#admin .formTabs button:hover {
-  color: var(--heading);
-}
-#admin .formTabs button[aria-selected='true'] {
-  color: var(--hot);
+  color: inherit;
+  opacity: 0.72;
 }
 @keyframes tabGlow {
   50% {
@@ -6330,15 +6322,18 @@ header .panelTools::after {
   display: none;
 }
 
-/* 悬停：主题色文字 + 淡底 + 两角括号收拢 + 图标描线（导航和实时动态 tab 共用） */
-.liveFeed .filters button {
+/* 悬停：主题色文字 + 淡底 + 两角括号收拢 + 图标描线（导航、实时动态与右侧弹框 tab 共用） */
+.liveFeed .filters button,
+#admin .formTabs button {
   --accent: var(--hot);
   border-radius: 8px;
   transition: color 0.18s, background-color 0.18s;
 }
 .liveFeed .filters button::before,
 .liveFeed .filters button::after,
-.liveFeed .filters button.chosen::after {
+.liveFeed .filters button.chosen::after,
+#admin .formTabs button::before,
+#admin .formTabs button::after {
   content: '';
   display: block;
   position: absolute;
@@ -6352,7 +6347,8 @@ header .panelTools::after {
   pointer-events: none;
   transition: opacity 0.18s, translate 0.22s;
 }
-.liveFeed .filters button::before {
+.liveFeed .filters button::before,
+#admin .formTabs button::before {
   top: 2px;
   left: 1px;
   border-top: 1px solid;
@@ -6361,7 +6357,8 @@ header .panelTools::after {
   translate: 4px 3px;
 }
 .liveFeed .filters button::after,
-.liveFeed .filters button.chosen::after {
+.liveFeed .filters button.chosen::after,
+#admin .formTabs button::after {
   top: auto;
   bottom: 2px;
   right: 1px;
@@ -6371,22 +6368,28 @@ header .panelTools::after {
   border-radius: 0 0 3px;
   translate: -4px -3px;
 }
-.liveFeed .filters button:is(:hover, :focus-visible) {
+.liveFeed .filters button:is(:hover, :focus-visible),
+#admin .formTabs button:is(:hover, :focus-visible) {
   color: var(--accent);
 }
-.liveFeed .filters button:not(.chosen):is(:hover, :focus-visible) {
+.liveFeed .filters button:not(.chosen):is(:hover, :focus-visible),
+#admin .formTabs button:not([aria-selected='true']):is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--accent) 7%, transparent);
 }
-[data-theme='light'] .liveFeed .filters button:not(.chosen):is(:hover, :focus-visible) {
+[data-theme='light'] .liveFeed .filters button:not(.chosen):is(:hover, :focus-visible),
+[data-theme='light'] #admin .formTabs button:not([aria-selected='true']):is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 .liveFeed .filters button:is(:hover, :focus-visible)::before,
-.liveFeed .filters button:is(:hover, :focus-visible)::after {
+.liveFeed .filters button:is(:hover, :focus-visible)::after,
+#admin .formTabs button:is(:hover, :focus-visible)::before,
+#admin .formTabs button:is(:hover, :focus-visible)::after {
   opacity: 1;
   translate: 0 0;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .liveFeed .filters button:is(:hover, :focus-visible) svg path {
+  .liveFeed .filters button:is(:hover, :focus-visible) svg path,
+  #admin .formTabs button:is(:hover, :focus-visible) svg path {
     stroke-dasharray: 160;
     animation: panelDraw 0.55s ease-out;
   }
@@ -6519,7 +6522,8 @@ header .panelTools .navItem.active::after {
 
 /* 当前项只保留高亮文字 + 底部流光，不用边框和底色 */
 header .panelTools .navItem.active,
-.liveFeed .filters .filterInk {
+.liveFeed .filters .filterInk,
+#admin .formTabInk {
   border: 0;
   background: none;
   animation: none;
@@ -6528,23 +6532,27 @@ header .panelTools .navItem.active:hover {
   background: none;
 }
 header .panelTools .navItem.active::before,
-.liveFeed .filters .filterInk::before {
+.liveFeed .filters .filterInk::before,
+#admin .formTabInk::before {
   content: none;
   display: none;
   animation: none;
 }
 header .panelTools .navItem.active,
-.liveFeed .filters button.chosen {
+.liveFeed .filters button.chosen,
+#admin .formTabs button[aria-selected='true'] {
   color: var(--hot);
   font-weight: 600;
   text-shadow: 0 0 10px color-mix(in srgb, var(--hot) 55%, transparent);
 }
 header .panelTools .navItem.active svg,
-.liveFeed .filters button.chosen svg {
+.liveFeed .filters button.chosen svg,
+#admin .formTabs button[aria-selected='true'] svg {
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--hot) 60%, transparent));
 }
 header .panelTools .navItem.active::after,
-.liveFeed .filters .filterInk::after {
+.liveFeed .filters .filterInk::after,
+#admin .formTabInk::after {
   content: '';
   display: block;
   position: absolute;
@@ -6561,7 +6569,8 @@ header .panelTools .navItem.active::after,
   background: linear-gradient(90deg, transparent, var(--hot) 30%, var(--iris) 70%, transparent) 0 0 / 200% 100%;
   box-shadow: 0 0 8px color-mix(in srgb, var(--hot) 70%, transparent), 0 0 16px color-mix(in srgb, var(--iris) 40%, transparent);
 }
-.liveFeed .filters .filterInk.flash::after {
+.liveFeed .filters .filterInk.flash::after,
+#admin .formTabInk.flash::after {
   animation: lineFlow 2.4s linear infinite, tabGlow 2.4s ease-in-out infinite, inkFlash 0.6s ease-out;
 }
 @keyframes lineFlow {
@@ -6571,21 +6580,26 @@ header .panelTools .navItem.active::after,
 }
 @media (prefers-reduced-motion: no-preference) {
   header .panelTools .navItem.active::after,
-  .liveFeed .filters .filterInk::after {
+  .liveFeed .filters .filterInk::after,
+  #admin .formTabInk::after {
     animation: lineFlow 2.4s linear infinite, tabGlow 2.4s ease-in-out infinite;
   }
 }
 [data-theme='light'] header .panelTools .navItem.active,
-[data-theme='light'] .liveFeed .filters button.chosen {
+[data-theme='light'] .liveFeed .filters button.chosen,
+[data-theme='light'] #admin .formTabs button[aria-selected='true'] {
   text-shadow: 0 0 8px color-mix(in srgb, var(--hot) 30%, transparent);
 }
 .liveFeed .filters button.chosen:not(#okNone),
-[data-theme='light'] .liveFeed .filters button.chosen:not(#okNone) {
+[data-theme='light'] .liveFeed .filters button.chosen:not(#okNone),
+#admin .formTabs button[aria-selected='true']:not(#okNone),
+[data-theme='light'] #admin .formTabs button[aria-selected='true']:not(#okNone) {
   color: var(--hot);
 }
 /* 底部光线：两端细、中间粗的流线型 */
 header .panelTools .navItem.active::after,
-.liveFeed .filters .filterInk::after {
+.liveFeed .filters .filterInk::after,
+#admin .formTabInk::after {
   left: 8%;
   right: 8%;
   bottom: -1px;
@@ -6597,22 +6611,106 @@ header .panelTools .navItem.active::after,
 }
 @media (prefers-reduced-motion: no-preference) {
   header .panelTools .navItem.active::after,
-  .liveFeed .filters .filterInk::after {
+  .liveFeed .filters .filterInk::after,
+  #admin .formTabInk::after {
     animation: tabGlow 2.4s ease-in-out infinite;
   }
-  .liveFeed .filters .filterInk.flash::after {
+  .liveFeed .filters .filterInk.flash::after,
+  #admin .formTabInk.flash::after {
     animation: tabGlow 2.4s ease-in-out infinite, inkFlash 0.6s ease-out;
   }
 }
 [data-theme='light'] header .panelTools .navItem.active::after,
-[data-theme='light'] .liveFeed .filters .filterInk::after {
+[data-theme='light'] .liveFeed .filters .filterInk::after,
+[data-theme='light'] #admin .formTabInk::after {
   background: linear-gradient(90deg, transparent, var(--hot) 35%, var(--hot) 65%, transparent);
 }
 /* 中间收细一些 */
 header .panelTools .navItem.active::after,
-.liveFeed .filters .filterInk::after {
+.liveFeed .filters .filterInk::after,
+#admin .formTabInk::after {
   height: 2px;
 }
 .bars button.zero {
   opacity: 0.55;
+}
+
+/* 全页炫酷流光极光 + 微网格背景（深浅主题适配） */
+body {
+  position: relative;
+  min-height: 100dvh;
+  isolation: isolate;
+}
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+body::before {
+  inset: -12%;
+  background:
+    radial-gradient(42% 38% at 14% 12%, color-mix(in srgb, var(--hot) 20%, transparent), transparent 68%),
+    radial-gradient(44% 40% at 86% 18%, color-mix(in srgb, var(--iris) 22%, transparent), transparent 70%),
+    radial-gradient(38% 36% at 54% 92%, color-mix(in srgb, var(--mint) 16%, transparent), transparent 72%),
+    radial-gradient(34% 30% at 24% 78%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%);
+  filter: blur(28px);
+  transform-origin: center;
+  animation: pageAurora 20s ease-in-out infinite alternate;
+}
+body::after {
+  background-image:
+    linear-gradient(to right, rgba(168, 178, 224, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(168, 178, 224, 0.045) 1px, transparent 1px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 56px 56px, 56px 56px, 28px 28px;
+  mask-image: radial-gradient(ellipse 88% 82% at 50% 42%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 42%, #000 35%, transparent 100%);
+}
+@keyframes pageAurora {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(2%, -1.5%, 0) scale(1.05) rotate(1.5deg);
+  }
+  100% {
+    transform: translate3d(-2%, 2%, 0) scale(1.03) rotate(-1.5deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before {
+    animation: none;
+  }
+}
+header {
+  background: color-mix(in srgb, #0d0e15 72%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 0.5px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+[data-theme='light'] body::before {
+  background:
+    radial-gradient(42% 38% at 14% 12%, color-mix(in srgb, #ff8f5c 24%, transparent), transparent 68%),
+    radial-gradient(46% 42% at 86% 16%, color-mix(in srgb, #8c6cff 22%, transparent), transparent 70%),
+    radial-gradient(40% 36% at 52% 94%, color-mix(in srgb, #38d6b4 20%, transparent), transparent 72%),
+    radial-gradient(36% 32% at 22% 80%, color-mix(in srgb, #5ca8ff 18%, transparent), transparent 70%);
+  filter: blur(34px);
+}
+[data-theme='light'] body::after {
+  background-image:
+    linear-gradient(to right, rgba(72, 86, 138, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(72, 86, 138, 0.045) 1px, transparent 1px),
+    radial-gradient(circle, rgba(72, 86, 138, 0.09) 1px, transparent 1px);
+}
+[data-theme='light'] header {
+  background: rgba(255, 255, 255, 0.72);
+  border-bottom: 0.5px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+[data-theme='light'] .panel {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: color-mix(in srgb, var(--line) 55%, transparent);
+  box-shadow: 0 10px 36px rgba(20, 28, 60, 0.06);
 }

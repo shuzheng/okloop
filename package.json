@@ -32,6 +32,8 @@
   "files": [
     "bin/okloop.js",
     "src",
+    "skills",
+    "!**/__pycache__",
     "README_en.md",
     "docs/CLI.md",
     "docs/SETUP.md",

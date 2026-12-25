@@ -54,6 +54,27 @@ function mountConsole() {
     }
     return bar
   }
+  function attachTabInk(bar) {
+    const ink = document.createElement('span')
+    ink.className = 'formTabInk'
+    ink.setAttribute('aria-hidden', 'true')
+    bar.prepend(ink)
+    const place = (instant = false, flash = false) => {
+      const b = bar.querySelector("button[aria-selected='true']")
+      if (!b || !b.offsetWidth) return
+      if (instant) ink.classList.add('still')
+      ink.style.width = b.offsetWidth + 'px'
+      ink.style.transform = 'translateX(' + b.offsetLeft + 'px)'
+      if (instant) requestAnimationFrame(() => ink.classList.remove('still'))
+      if (flash) {
+        ink.classList.remove('flash')
+        void ink.offsetWidth
+        ink.classList.add('flash')
+      }
+    }
+    new ResizeObserver(() => place(true, false)).observe(bar)
+    return place
+  }
   function card(title, info, actions, detail = '') {
     const el = document.createElement('article')
     el.innerHTML = '<strong>' + esc(title) + '</strong><p>' + esc(info) + '</p>' + detail
@@ -83,18 +104,9 @@ function mountConsole() {
           bar.append(b)
           return [b, panel]
         })
-        // 选中背景是一块独立的滑块，切换时滑到目标标签；内容按切换方向滑入
-        const ink = document.createElement('span')
-        ink.className = 'formTabInk'
-        ink.setAttribute('aria-hidden', 'true')
-        bar.prepend(ink)
+        // 选中背景与首页实时动态 Tab 保持一致：独立流光滑块 + 切换扫光 + 内容滑入
+        const placeInk = attachTabInk(bar)
         let current = -1
-        const place = () => {
-          const b = panels[current]?.[0]
-          if (!b || !b.offsetWidth) return
-          ink.style.width = b.offsetWidth + 'px'
-          ink.style.transform = 'translateX(' + (b.offsetLeft - 4) + 'px)'
-        }
         const select = (i) => {
           if (i === current) return
           const dir = current < 0 ? '' : i > current ? 'next' : 'prev'
@@ -109,17 +121,11 @@ function mountConsole() {
               panel.style.animation = ''
             }
           })
-          place()
+          placeInk(!dir, !!dir)
           if (dir) bar.scrollTo({ left: panels[i][0].offsetLeft - bar.clientWidth / 2 + panels[i][0].offsetWidth / 2, behavior: 'smooth' })
         }
         holder.append(bar, ...panels.map(([, panel]) => panel))
         select(0)
-        // 弹框打开前按钮尺寸为 0，尺寸变化时重新定位滑块
-        new ResizeObserver(() => {
-          ink.classList.add('still')
-          place()
-          requestAnimationFrame(() => ink.classList.remove('still'))
-        }).observe(bar)
         return
       }
       const [key, title, kind = 'text', fallback = ''] = field
@@ -1001,12 +1007,18 @@ function mountConsole() {
     const back = () => flowHistory(f, stage)
     const filter = document.createElement('div')
     filter.className = 'formTabs runFilter'
+    filter.setAttribute('role', 'tablist')
     const list = document.createElement('div')
     list.className = 'runList'
     body.append(filter, list)
     const tabs = [['', '全部'], ...Object.entries(stageNames)]
+    let current = null
+    const placeInk = attachTabInk(filter)
     const draw = (pick) => {
-      for (const b of filter.children) b.setAttribute('aria-selected', String(b.value === pick))
+      const moved = current !== null && current !== pick
+      current = pick
+      for (const b of filter.querySelectorAll('button')) b.setAttribute('aria-selected', String(b.value === pick))
+      placeInk(!moved, moved)
       list.replaceChildren(...rows.filter((row) => !pick || row.stage === pick).map((row) => runCard(row, back)))
       if (!list.children.length) list.innerHTML = '<p class="runEmpty">暂无阶段记录</p>'
     }
@@ -1014,6 +1026,7 @@ function mountConsole() {
       const b = document.createElement('button')
       b.type = 'button'
       b.value = key
+      b.setAttribute('role', 'tab')
       const count = rows.filter((row) => !key || row.stage === key).length
       b.innerHTML = (key ? icon(stageGlyphs[key]) : '') + '<span>' + title + '</span><small>' + count + '</small>'
       b.onclick = () => draw(key)
@@ -1642,12 +1655,15 @@ function mountConsole() {
     })
   }
   routes.inbox = openInbox
-  async function changes(s) {
+  async function changes(s, initialTab = 'patches') {
     const [patches, lessons] = await Promise.all([
       call('evolution.list', s.id),
       call('evolution.lessons', s.id),
     ])
-    const back = () => changes(s)
+    let activeTab = initialTab
+    const back = () => changes(s, activeTab)
+    const patchStates = { pending: '待审批', applied: '已应用', rejected: '已拒绝', rolled_back: '已回滚', writing: '写入中' }
+    const lessonStates = { verified: '已验证', candidate: '候选', applied: '已应用', rejected: '已拒绝', forgotten: '已遗忘' }
     page(
       s.name + ' · 进化历史',
       '<p>根据技能库索引选择归属文件，两条独立依据后按文件生成变更。批准前检查脱敏及准确性。</p>',
@@ -1655,35 +1671,96 @@ function mountConsole() {
       changes,
     )
     buttons({ 返回: personal, 刷新: back })
-    for (const p of patches)
-      card((p.file || "历史变更") + " · " + date(p.created), p.status, {
-        查看差异: async () => {
-          const patch = await call('evolution.detail', p.id)
-          page('文件变更 · ' + patch.status, show(patch.diff) + show(patch.detail))
-          const act = (key) => async () => {
-            await call('evolution.' + key, p.id)
-            await back()
-          }
-          buttons({
-            返回: back,
-            批准: p.status === 'pending' && act('approve'),
-            拒绝: p.status === 'pending' && act('reject'),
-            回滚: p.status === 'applied' && act('rollback'),
+    const tabBar = document.createElement('div')
+    tabBar.className = 'formTabs runFilter'
+    tabBar.setAttribute('role', 'tablist')
+    const panel = document.createElement('div')
+    body.append(tabBar, panel)
+
+    const appendCard = (title, info, actions, primaryLabel) => {
+      const el = document.createElement('article')
+      el.innerHTML = '<strong>' + esc(title) + '</strong><p>' + esc(info) + '</p>'
+      panel.append(el)
+      const bar = buttons(actions, el)
+      if (primaryLabel)
+        for (const b of bar.children) if (b.textContent === primaryLabel) b.classList.add('primary')
+      return el
+    }
+
+    let currentTab = null
+    const placeInk = attachTabInk(tabBar)
+    const draw = (pick) => {
+      const moved = currentTab !== null && currentTab !== pick
+      currentTab = pick
+      activeTab = pick
+      for (const b of tabBar.querySelectorAll('button')) b.setAttribute('aria-selected', String(b.value === pick))
+      placeInk(!moved, moved)
+      panel.innerHTML = ''
+      if (pick === 'patches') {
+        if (!patches.length) {
+          panel.innerHTML = '<p class="runEmpty">暂无文件变更提案</p>'
+          return
+        }
+        for (const p of patches) {
+          const stateLabel = patchStates[p.status] || p.status
+          const btnLabel = p.status === 'pending' ? '查看差异 / 审批' : '查看差异'
+          appendCard(
+            (p.file || '历史变更') + ' · ' + date(p.created),
+            stateLabel,
+            {
+              [btnLabel]: async () => {
+                const patch = await call('evolution.detail', p.id)
+                page('文件变更 · ' + (patchStates[patch.status] || patch.status), show(patch.diff) + show(patch.detail))
+                const act = (key) => async () => {
+                  await call('evolution.' + key, p.id)
+                  await back()
+                }
+                buttons({
+                  返回: back,
+                  批准: p.status === 'pending' && act('approve'),
+                  拒绝: p.status === 'pending' && act('reject'),
+                  回滚: p.status === 'applied' && act('rollback'),
+                })
+              },
+            },
+            p.status === 'pending' ? btnLabel : '',
+          )
+        }
+      } else {
+        if (!lessons.length) {
+          panel.innerHTML = '<p class="runEmpty">暂无经验记录</p>'
+          return
+        }
+        for (const l of lessons) {
+          appendCard(l.topic, (lessonStates[l.state] || l.state) + ' · ' + l.body, {
+            遗忘:
+              l.state !== 'forgotten' &&
+              (async () => {
+                if (confirm('遗忘此条经验？已写入的内容将生成删除提案。')) {
+                  await call('evolution.forget', l.id)
+                  await back()
+                }
+              }),
           })
-        },
-      })
-    body.insertAdjacentHTML('beforeend', '<h3>经验库</h3>')
-    for (const l of lessons)
-      card(l.topic, l.state + ' · ' + l.body, {
-        遗忘:
-          l.state !== 'forgotten' &&
-          (async () => {
-            if (confirm('遗忘此条经验？已写入的内容将生成删除提案。')) {
-              await call('evolution.forget', l.id)
-              await back()
-            }
-          }),
-      })
+        }
+      }
+    }
+
+    const pendingCount = patches.filter((p) => p.status === 'pending').length
+    const tabs = [
+      ['patches', '文件变更', 'file', pendingCount ? pendingCount + '/' + patches.length : patches.length],
+      ['lessons', '经验库', 'book', lessons.length],
+    ]
+    for (const [key, title, glyph, count] of tabs) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.value = key
+      b.setAttribute('role', 'tab')
+      b.innerHTML = icon(glyph) + '<span>' + title + '</span><small>' + count + '</small>'
+      b.onclick = () => draw(key)
+      tabBar.append(b)
+    }
+    draw(activeTab)
   }
   // The diagram owns the layout and animation. This drawer only handles live actions.
   const overview = () => call('monitor.overview', null, { workbench: true })

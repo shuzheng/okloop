@@ -40,6 +40,35 @@ which codex && codex --version
 
 建议目录包含 `SKILL.md`、`references/` 和 `scripts/`。分析、执行和进化阶段都会读取当前 Skill，进化阶段会把批准后的经验写回配置的输出路径。
 
+### 在 Agent 对话里查询和接收通知
+
+OkLoop 包自带一个 `okloop` skill，位于安装目录的 `skills/okloop/`（源码仓库同路径）。把它接入常用的对话 Agent 后，可以直接问“现在 Loop 跑得怎么样”“今天处理了哪些任务”，也可以说“批准 JQ45”。
+
+用软链接接入，升级 OkLoop 或修改仓库里的 skill 后立即生效：
+
+```bash
+SKILL_SRC="$(npm root -g)/@shuzheng/okloop/skills/okloop"   # 源码开发时换成 仓库/skills/okloop
+ln -s "$SKILL_SRC" ~/.hermes/skills/okloop                  # Hermes 的 profile 写到 ~/.hermes/profiles/<名称>/skills/
+```
+
+skill 里的脚本 `scripts/okloop_report.py` 只读，支持这些模式：
+
+| 模式 | 用途 |
+| --- | --- |
+| `status` | 各 Loop 当前忙闲、积压、待确认数 |
+| `work --today` / `work --hours N` | 工作摘要和日报的素材。从原始采集事件整理：有真人发言的消息会话及关联任务、本人发起的 Agent 会话和提问、有点击或输入的网页、其他数据源，再加上 OkLoop 任务变化。机器人消息和程序发起的 Agent 会话（包括 OkLoop 自己的阶段运行）放在 `ignored`，不进摘要 |
+| `work --last-hour` | 上一个整点小时的同样素材，没有任何活动时只输出 `EMPTY`，用作每小时摘要的触发条件 |
+| `window --today` / `window --hours N` | 只看 OkLoop 的任务、阶段运行和新经验 |
+| `inbox` | 当前待我确认的任务和待审批的 Skill 修改 |
+| `notify` | 只输出新增的待确认项，没有就不输出，适合每 5 分钟定时运行并把输出发给自己 |
+| `cli ARGS...` | 用同一版本的 OkLoop CLI 执行，等同 `okloop ARGS...` |
+
+工作摘要和日报的固定结构是「一句话总结 → 工作清单（时间 | 来源 | 事项 | 进展，一件事一行，按时间排序）→ 待我确认（编号 | 时间 | 事项 | 拟回复）→ 运行情况」，完整写法见 `skills/okloop/SKILL.md` 的「工作摘要格式」。个人 Skill 里如果还有旧的日报模板，这类请求以 okloop skill 为准。
+
+可选环境变量：`OKLOOP_NOTIFY_STATE` 指定已通知记录文件（默认 `~/.okloop/notify/notified.json`），`OKLOOP_NOTIFY_FOOTER` 指定通知末尾署名，`OKLOOP_BIN` 指定其他版本的 `bin/okloop.js`。
+
+Hermes 的定时任务只接受 profile `scripts/` 目录下的真实文件，软链接到外部会被拦截。做法是在 `scripts/` 里放一个几行的入口脚本，按文件路径加载 `skills/okloop/scripts/okloop_report.py` 并调用 `main(["notify"])`，逻辑仍然只维护在 OkLoop 里。
+
 ## 3. 配置 OkLoop 数据源
 
 进入“管理 → 数据源 → 创建数据源”：
