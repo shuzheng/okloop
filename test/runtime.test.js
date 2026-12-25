@@ -133,3 +133,57 @@ test('daemon restores enabled jobs, protects API and shares CLI history', async 
   assert.equal((await job('get', id)).nextAt, null)
   await job('delete', id, '--yes')
 })
+
+test('pruneHistory removes old and excess agent_runs and job_runs while keeping recent and running rows', (t) => {
+  const { open, pruneHistory } = require('../src/server/store')
+  const home = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'okprune-'))
+  const db = open(home)
+  t.after(() => {
+    db.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const now = 2000000000000
+  const oldTs = now - 20 * 86400 * 1000
+  const recentTs = now - 1000
+  const insAgent = db.sql.prepare('INSERT INTO agent_runs VALUES(?,?,?,?,?)')
+  insAgent.run('a_old', 'ag1', 's1', 'succeeded', JSON.stringify({ id: 'a_old', startedAt: oldTs }))
+  insAgent.run('a_run', 'ag1', 's1', 'running', JSON.stringify({ id: 'a_run', startedAt: oldTs }))
+  insAgent.run('a_new1', 'ag1', 's1', 'succeeded', JSON.stringify({ id: 'a_new1', startedAt: recentTs }))
+  insAgent.run('a_new2', 'ag1', 's1', 'succeeded', JSON.stringify({ id: 'a_new2', startedAt: recentTs + 1 }))
+  const insJob = db.sql.prepare('INSERT INTO job_runs VALUES(?,?,?,?,?)')
+  insJob.run('j_old', 'job1', 'succeeded', null, JSON.stringify({ id: 'j_old', startedAt: oldTs }))
+  insJob.run('j_retry', 'job1', 'failed', now + 5000, JSON.stringify({ id: 'j_retry', startedAt: oldTs }))
+  insJob.run('j_new', 'job1', 'succeeded', null, JSON.stringify({ id: 'j_new', startedAt: recentTs }))
+
+  const res = pruneHistory(db.sql, { maxAgeMs: 14 * 86400 * 1000, maxRows: 3, now })
+  assert.equal(res.agentRuns, 1)
+  assert.equal(res.jobRuns, 1)
+  const keptAgents = db.sql.prepare('SELECT id FROM agent_runs ORDER BY id').all().map((r) => r.id)
+  assert.deepEqual(keptAgents, ['a_new1', 'a_new2', 'a_run'])
+  const keptJobs = db.sql.prepare('SELECT id FROM job_runs ORDER BY id').all().map((r) => r.id)
+  assert.deepEqual(keptJobs, ['j_new', 'j_retry'])
+})
+
+test('orphan runtime exits cleanly when its home directory is deleted', async (t) => {
+  const prev = process.env.OKLOOP_WATCH_MS
+  process.env.OKLOOP_WATCH_MS = '80'
+  t.after(() => {
+    if (prev === undefined) delete process.env.OKLOOP_WATCH_MS
+    else process.env.OKLOOP_WATCH_MS = prev
+  })
+  const { home, cli } = fixture(t)
+  const info = await cli('start', '--port', '0')
+  assert.equal(info.running, true)
+  fs.rmSync(home, { recursive: true, force: true })
+  let alive = true
+  for (let i = 0; i < 40; i++) {
+    try {
+      process.kill(info.pid, 0)
+    } catch {
+      alive = false
+      break
+    }
+    await sleep(100)
+  }
+  assert.equal(alive, false)
+})

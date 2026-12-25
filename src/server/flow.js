@@ -508,6 +508,10 @@ module.exports = function (ctx) {
             d.key,
             d.type,
           )
+        else {
+          d.outcome = 'skipped'
+          d.note = '任务已存在（当前状态：' + task.status + '），已关联新事件'
+        }
       } else {
         if (!task) throw Error('未知任务 ' + d.key)
         if (!task.uncertain && ['pending', 'waiting_hitl', 'approved'].includes(task.status)) {
@@ -521,6 +525,11 @@ module.exports = function (ctx) {
             now,
             id,
           )
+        } else {
+          d.outcome = 'skipped'
+          d.note = task.uncertain
+            ? '任务结果待核对，未修改状态'
+            : '任务当前状态为 ' + task.status + '，无法' + (d.action === 'CANCEL' ? '取消' : '更新')
         }
       }
       for (const event of d.eventIds) exec('INSERT OR IGNORE INTO task_events VALUES(?,?)', id, event)

@@ -93,4 +93,28 @@ function open(home) {
   }
   return { sql, state, write, settings, configure, close: () => sql.close() }
 }
-module.exports = { open, resolveHome }
+function pruneHistory(sql, { maxAgeMs = 14 * 86400 * 1000, maxRows = 1000, now = Date.now() } = {}) {
+  const cutoff = now - maxAgeMs
+  const agentRuns = sql
+    .prepare(
+      `DELETE FROM agent_runs
+       WHERE status != 'running'
+         AND (
+           CAST(json_extract(body, '$.startedAt') AS INTEGER) < ?
+           OR rowid NOT IN (SELECT rowid FROM agent_runs ORDER BY rowid DESC LIMIT ?)
+         )`,
+    )
+    .run(cutoff, maxRows).changes
+  const jobRuns = sql
+    .prepare(
+      `DELETE FROM job_runs
+       WHERE status != 'running' AND retry_at IS NULL
+         AND (
+           CAST(json_extract(body, '$.startedAt') AS INTEGER) < ?
+           OR rowid NOT IN (SELECT rowid FROM job_runs ORDER BY rowid DESC LIMIT ?)
+         )`,
+    )
+    .run(cutoff, maxRows).changes
+  return { agentRuns, jobRuns }
+}
+module.exports = { open, resolveHome, pruneHistory }

@@ -104,8 +104,12 @@ function launch(agent, nativeId, input) {
     return { cancel, done }
   }
   timer = setTimeout(() => cancel('timeout'), agent.timeoutMs)
+  const MAX_OUTPUT = 1048576
+  const MAX_SHELL_STDERR = 65536
   let stdout = '',
     stderr = '',
+    stdoutTruncated = false,
+    stderrTruncated = false,
     failure
   child.once('error', (e) => {
     failure = e.message
@@ -117,9 +121,29 @@ function launch(agent, nativeId, input) {
     stream.setEncoding('utf8')
     stream.on('data', (s) => {
       if (reason) return
-      if (stream === child.stdout) stdout += s
-      else stderr += s
-      if (stdout.length + stderr.length > 1048576) cancel('overflow')
+      if (agent.type === 'shell') {
+        if (stream === child.stdout) {
+          stdout += s
+          if (stdout.length > MAX_OUTPUT) {
+            stdout = stdout.slice(-MAX_OUTPUT)
+            stdoutTruncated = true
+          }
+        } else {
+          stderr += s
+          if (stderr.length > MAX_SHELL_STDERR) {
+            stderr = stderr.slice(-MAX_SHELL_STDERR)
+            stderrTruncated = true
+          }
+        }
+        if (stdout.length + stderr.length > MAX_OUTPUT) {
+          stdout = stdout.slice(-(MAX_OUTPUT - stderr.length))
+          stdoutTruncated = true
+        }
+      } else {
+        if (stream === child.stdout) stdout += s
+        else stderr += s
+        if (stdout.length + stderr.length > MAX_OUTPUT) cancel('overflow')
+      }
     })
   }
   child.once('close', (code, sig) => {
@@ -132,11 +156,14 @@ function launch(agent, nativeId, input) {
     try {
       if (failure) throw Error(failure)
       if (agent.type === 'shell') {
+        const out = stdoutTruncated ? '[输出超过 1 MiB，已保留末尾内容]\n' + stdout : stdout
+        const err = stderrTruncated ? '[错误输出已截断，仅保留末尾]\n' + stderr : stderr
         return finish(code === 0 ? 'succeeded' : 'failed', {
           exitCode: code,
-          output: stdout,
-          stderr,
-          ...(code === 0 ? {} : { error: stderr || '退出 ' + (sig || code) }),
+          output: out,
+          stderr: err,
+          ...(stdoutTruncated || stderrTruncated ? { truncated: true } : {}),
+          ...(code === 0 ? {} : { error: err || '退出 ' + (sig || code) }),
         })
       }
       const parsed = decode(agent.type, stdout)

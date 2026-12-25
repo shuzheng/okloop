@@ -1,6 +1,6 @@
 # OkLoop 运行架构
 
-[开发与验收计划](ROADMAP.md) · [历史方案](DESIGN-legacy.md)
+[开发与验收计划](ROADMAP.md) · [历史方案](DESIGN-legacy.md) · 更新于 2026-12-25
 
 ## v0.2.0 基础
 
@@ -18,7 +18,7 @@
 
 ## 数据契约
 
-[数据库结构](schema.sql) 随 src/server/migrations 逐版升级。主要业务 ID 为 ULID。events 以数据源和上游 ID 去重，内部消费顺序使用 SQLite rowid，避免同一毫秒的随机 ULID 排序问题。事件保持追加写入，不能单独重排 rowid。文件游标以实际路径、文件标识、偏移和边界指纹跟踪。任务与原始依据通过 task_events 关联。
+[数据库结构](schema.sql) 随 src/server/migrations 逐版升级。主要业务 ID 为 ULID。events 以数据源和上游 ID 去重，内部消费顺序使用 SQLite rowid，避免同一毫秒的随机 ULID 排序问题。事件默认追加写入、不能单独重排 rowid，并支持单条删除（`receiver.eventDelete`）。文件游标以实际路径、文件标识、偏移和边界指纹跟踪。任务与原始依据通过 task_events 关联。
 
 每个 Loop 使用独立的 loop_event_cursors 和 evolution_offsets。分析决策同游标一次提交。外部执行开始前持久化 running 和 task_logs，结果不确定时需要人工核对。进化候选保存在 lessons，文件提案和版本快照保存在 patches。进化按个人 Skill 的归属规则为 references 内的 Markdown 文件分别生成差异，使用旧内容比对与同目录重命名。跨数据库、进程、Git 和文件系统的操作无法保证单事务，异常退出后应核查未完成记录。
 

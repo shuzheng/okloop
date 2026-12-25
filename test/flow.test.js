@@ -370,3 +370,34 @@ test('analyze passes senderName, sessionName and chatType for chat messages', as
     ],
   )
 })
+
+test('apply records skipped outcome on duplicate CREATE and non-editable UPDATE/CANCEL', async (t) => {
+  const { call, core, source, loop, sql } = await flow(
+    t,
+    `const e = p.events[0]
+    if (e.content === 'create1') reply({decisions:[{action:'CREATE',key:'k1',eventIds:[e.ref],content:'first',confirm:false,reason:'new'}]})
+    else if (e.content === 'create2') reply({decisions:[{action:'CREATE',key:'k1',eventIds:[e.ref],content:'dup',confirm:false,reason:'dup'}]})
+    else if (e.content === 'update_done') reply({decisions:[{action:'UPDATE',key:'k1',eventIds:[e.ref],content:'upd',confirm:false,reason:'upd'}]})
+    else reply({decisions:[{action:'CANCEL',key:'k1',eventIds:[e.ref],content:'',confirm:false,reason:'can'}]})`,
+  )
+  const send = (id, content) => core.push(source.id, JSON.stringify({ id, content }), 'Bearer ' + source.token)
+  send('e1', 'create1')
+  const r1 = await call('flow.analyze', loop.id)
+  assert.equal(r1.decisions[0].outcome, undefined)
+
+  send('e2', 'create2')
+  const r2 = await call('flow.analyze', loop.id)
+  assert.equal(r2.decisions[0].outcome, 'skipped')
+  assert.match(r2.decisions[0].note, /任务已存在/)
+
+  sql.prepare("UPDATE tasks SET status='succeeded' WHERE loop_id=? AND task_key='k1'").run(loop.id)
+  send('e3', 'update_done')
+  const r3 = await call('flow.analyze', loop.id)
+  assert.equal(r3.decisions[0].outcome, 'skipped')
+  assert.match(r3.decisions[0].note, /无法更新/)
+
+  send('e4', 'cancel_done')
+  const r4 = await call('flow.analyze', loop.id)
+  assert.equal(r4.decisions[0].outcome, 'skipped')
+  assert.match(r4.decisions[0].note, /无法取消/)
+})

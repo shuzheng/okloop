@@ -5,7 +5,7 @@ const crypto = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { fork } = require('node:child_process')
 const { setTimeout: sleep } = require('node:timers/promises')
-const { open } = require('./store')
+const { open, pruneHistory } = require('./store')
 const { serve } = require('./server')
 
 const metadata = (home) => path.join(home, 'daemon.json')
@@ -125,18 +125,25 @@ async function host(home, port) {
   const core = require('./core').core(store.sql, agents)
   const token = authKey(home)
   let stopping = false
+  let watchTimer, pruneTimer
   function shutdown() {
     if (stopping) return
     stopping = true
+    clearInterval(watchTimer)
+    clearInterval(pruneTimer)
     core.stop()
     const drained = jobs.close()
     server.close(async () => {
       await drained
       await agents.close()
       await core.drain()
-      fs.rmSync(metadata(home), { force: true })
+      try {
+        fs.rmSync(metadata(home), { force: true })
+      } catch {}
       store.close()
-      log(home, 'stopped')
+      try {
+        log(home, 'stopped')
+      } catch {}
       lock.close()
     })
     server.closeAllConnections()
@@ -165,6 +172,30 @@ async function host(home, port) {
     const tmp = metadata(home) + '.' + secret()
     fs.writeFileSync(tmp, JSON.stringify(info), { mode: 0o600, flag: 'wx' })
     fs.renameSync(tmp, metadata(home))
+    try {
+      pruneHistory(store.sql)
+    } catch (e) {
+      log(home, 'prune error', { message: e.message })
+    }
+    pruneTimer = setInterval(() => {
+      try {
+        pruneHistory(store.sql)
+      } catch (e) {
+        log(home, 'prune error', { message: e.message })
+      }
+    }, 3600000)
+    pruneTimer.unref()
+    const watchMs = Math.max(50, Number(process.env.OKLOOP_WATCH_MS) || 5000)
+    watchTimer = setInterval(() => {
+      if (
+        !fs.existsSync(home) ||
+        !fs.existsSync(path.join(home, 'instance.lock')) ||
+        !fs.existsSync(metadata(home))
+      ) {
+        shutdown()
+      }
+    }, watchMs)
+    watchTimer.unref()
     core.begin((e) => log(home, 'core error', { message: e.message }))
     jobs.begin((e) => log(home, 'scheduler error', { message: e.message }))
     log(home, 'started', { port: info.port })

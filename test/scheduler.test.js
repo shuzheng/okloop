@@ -163,3 +163,18 @@ test('failed claim preserves the deadline and interrupted work is never replayed
   assert.equal(record.status, 'interrupted')
   assert.equal(record.retryAt, null)
 })
+
+test('shell job output over 1 MiB tail-truncates and succeeds on exit 0', async (t) => {
+  const { cmd, create, tick, wait } = fixture(t)
+  const id = create({
+    command: process.execPath + ` -e "process.stdout.write('A'.repeat(1200000) + 'TAIL_MARKER')"`,
+    enabled: true,
+  })
+  tick(1000)
+  const r = await wait(cmd('runs', id)[0].id)
+  assert.equal(r.status, 'succeeded')
+  assert.equal(r.exitCode, 0)
+  assert.match(r.output, /^\[输出超过 1 MiB，已保留末尾内容\]\n/)
+  assert.ok(r.output.endsWith('TAIL_MARKER'))
+  assert.ok(r.output.length < 1100000)
+})

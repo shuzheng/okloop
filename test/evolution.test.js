@@ -184,17 +184,42 @@ test('indexed Skill routes lessons to separate documents and ignores schedules',
   assert.equal(fs.readFileSync(dir + 'tone.md','utf8'), before)
 })
 
-test('evolution rejects protected destinations and preserves the checkpoint', async t => {
-  const { call, push, loop, sql } = await flow(t, `
-    reply({lessons:[{file:p.rules,topic:'test',body:'bad',evidence:p.events.map(e=>e.id)}]})`)
-  push('one')
-  push('two')
+test('evolution skips protected destinations without stalling offsets', async t => {
+  const { call, push, loop, sql, skill } = await flow(t, `
+    reply({lessons:[{file:p.rules,topic:'bad-'+p.rules,body:'bad',evidence:p.events.map(e=>e.id)}]})`)
   for (const file of ['references/INDEX.md','references/work-content.md','references/../SKILL.md',
       'schedules/test.md','references/okloop.md','references/knowledge/reading/originals/raw.md']) {
-    await call('flow.update',loop.id,{ evolvePrompt:file })
-    await assert.rejects(call('flow.evolve',loop.id), /路径/)
+    push('one-' + file)
+    push('two-' + file)
+    await call('flow.update', loop.id, { evolvePrompt: file })
+    const r = await call('flow.evolve', loop.id)
+    assert.equal(r.patches.length, 0)
+    assert.equal(r.skipped.length, 1)
+    assert.equal(r.skipped[0].file, file)
+    assert.match(r.skipped[0].reason, /路径/)
   }
-  assert.equal(sql.prepare("SELECT count(*) n FROM evolution_offsets WHERE stream NOT LIKE 'floor:%'").get().n, 0)
+  assert.equal((await call('evolution.lessons', skill.id)).length, 0)
+  assert.ok(sql.prepare("SELECT count(*) n FROM evolution_offsets WHERE stream NOT LIKE 'floor:%'").get().n > 0)
+})
+
+test('evolution mixed round skips disallowed INDEX.md and saves valid target', async t => {
+  const { call, push, loop, skill, sql } = await flow(t, `
+    reply({lessons:[
+      {file:'references/INDEX.md',topic:'禁写索引',body:'should skip',evidence:p.events.map(e=>e.id)},
+      {file:'references/valid.md',topic:'有效经验',body:'should keep',evidence:p.events.map(e=>e.id)}
+    ]})`)
+  push('one')
+  push('two')
+  const r = await call('flow.evolve', loop.id)
+  assert.equal(r.patches.length, 1)
+  assert.equal(r.lessons.length, 1)
+  assert.equal(r.lessons[0].topic, '有效经验')
+  assert.equal(r.skipped.length, 1)
+  assert.equal(r.skipped[0].file, 'references/INDEX.md')
+  const lessons = await call('evolution.lessons', skill.id)
+  assert.equal(lessons.length, 1)
+  assert.equal(lessons[0].topic, '有效经验')
+  assert.ok(sql.prepare("SELECT count(*) n FROM evolution_offsets WHERE stream NOT LIKE 'floor:%'").get().n > 0)
 })
 
 test('evolution accepts detailed lessons up to 2000 chars and rejects oversized bodies', async (t) => {
