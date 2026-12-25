@@ -237,7 +237,7 @@
       frame = requestAnimationFrame(tick)
     }
   }
-  const selector = ':is(#admin, #drawer) .tool.primary, #run'
+  const selector = ':is(#admin, #drawer, #inboxSheet) .tool.primary, #run'
   let queued = false
   function scan() {
     queued = false

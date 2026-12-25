@@ -7,7 +7,7 @@ node bin/okloop.js start
 # 也可以先执行 npm link，之后直接运行 okloop start
 ```
 
-默认以后台进程运行，打开返回的 `loginUrl` 登录。登录链接带有本机凭证，请勿转发、上传日志或截图。页面读取后清除地址栏中的凭证。重新执行 `okloop start` 可取回当前服务的链接。重启后旧凭证失效。
+默认以后台进程运行，打开返回的 `loginUrl` 登录。登录链接带有本机凭证，请勿转发、上传日志或截图。页面读取后清除地址栏中的凭证。重新执行 `okloop start` 可取回当前服务的链接。凭证保存在 `~/.okloop/auth.key`（权限 600），重启后仍有效。怀疑泄露时删除该文件再执行 `okloop restart`，旧凭证即失效。
 
 | 命令 | 行为 |
 |---|---|
@@ -160,15 +160,47 @@ okloop core personal.create --json '{"name":"me","root":"/absolute/path"}' 导�
 
 ## v0.7.0 Loop 分析
 
-okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","batch":20,"first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt。启用后按积压自动串行处理，未配置 Agent 的阶段跳过。旧配置中的周期不再生效，包括原先设为 0 的阶段。flow.round ID 手动运行一轮。阶段异常时自动重试间隔从 5 秒递增至最多 5 分钟，失败任务仍需人工重试。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，覆盖本批全部事件。每批 1 至 100 条，提示词总长上限 65536 字符，超限时调小批量。
+okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId":"SKILL","analyzeAgent":"AGENT","first":"all"}'。first 可取 now，首次绑定从现在开始。enabled 默认为 false，各阶段 analyze、execute、evolve 分别配置后缀 Agent、Prompt、Trigger、IntervalMs。
+
+触发方式 Trigger：auto（默认，上游产出就绪就运行）、timer（就绪且距上次运行满 IntervalMs 才运行，IntervalMs 默认 3600000，范围 1 分钟至 30 天）、manual（只手动）。后台每 15 秒兜底检查一次启用的 Loop，只做只读查询，就绪时才调用 Agent。分析与执行可并行，各阶段自身串行，共享 Agent 时受并发上限约束。
+
+分析按采集批次消费。一次 Pull 采集或一次 Push 请求是一个批次，采集中的批次不会被读取。自动模式下新批次入库后分析空闲即运行，analyzeMaxEvents（默认 200，1 至 1000）仅限制单次输入。按完成顺序取整批，单批超过上限时才拆开，剩余部分下一轮处理。游标按入库顺序推进，不会重复或遗漏。旧字段 batch 和各阶段 WindowMs 已移除，传入会报错。
+
+分析时自动召回相关上下文：同会话（sessionId 等字段）和同发送人的历史事件、关键词命中的历史事件（共最多 24 条），以及未完成任务和与这些事件关联的任务。flow.history 每轮分析记录 input（batches、events、deferred）和 recall（召回的事件及原因、任务 key、检索词）。分析和自进化 Agent 以只读权限运行，可按需读取个人 Skill 目录里的 references。
+
+flow.status ID 返回各阶段 running 和 ready 状态、触发方式、下一轮分析事件数 nextBatch、可执行和等待重试的任务数、自进化待处理条数和人工纠正数，用于排查“为什么没跑”。flow.round ID 手动运行一轮。阶段异常时自动重试间隔从 5 秒递增至最多 5 分钟。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，type 由 Agent 自主命名或匹配已有规则，覆盖本批全部事件。提示词总长上限 65536 字符，放不下时先裁剪历史和任务，再按数据源顺序缩小本批。monitor.overview 的 nextBatch 同上。
+
+不必枚举任务。Agent 从任务目标和个人 Skill 中选择处理方式，自动生成的类别存为 `auto:类别名`，不会因为同名获得工具权限。flow.update 在有阶段运行时不再报错：校验通过后返回 pendingApply=true，当前阶段结束后自动生效，期间不启动新阶段，手动运行会拒绝。flow.status 和 flow.list 也带 pendingApply。任务规则推荐用 taskRules 传 Markdown 表格原文，列为 规则、什么时候用、人工确认（始终确认/由分析判断/无需确认）、权限（无/只读/可写）、允许工具、执行 Agent（名称）、执行说明，表格外文字为补充说明。保存时解析成 taskTypes，key 由规则名生成（rule_ 加哈希），格式错误会报行号。示例：okloop core flow.update ID --json '{"taskRules":"| 规则 | 什么时候用 | 人工确认 | 权限 |\n|---|---|---|---|\n| 问题排查 | 查日志定位问题 | 无需确认 | 只读 |"}'。也可直接传 taskTypes 数组，此时会反向生成 taskRules。taskTypes 是数组，每项：key（小写字母开头，如 multica_issue）、name、description（什么时候用，给分析看）、prompt（执行规则）、agentId（留空用 executeAgent）、confirm（always 始终确认；agent 由分析判断；never 无需确认）、access（none 无工具，默认；read 只读；write 可执行外部操作）、allowedTools（write 时允许的 Claude Code 工具，如 ["Bash(multica *)"]；留空则不限工具）。未填 confirm 时按 always。配置了类型后，分析选不出类型的任务一律进入 waiting_hitl。requireApproval 为 true 时所有新任务仍需确认。示例：okloop core flow.update ID --json '{"taskTypes":[{"key":"multica_issue","name":"创建 Multica issue","description":"群里有人提需求或报 bug","prompt":"先查重再创建","access":"write","allowedTools":["Bash(multica *)"],"confirm":"always"}]}'。
 
 ## v0.8.0 任务执行
 
-flow.execute ID 串行消费已审批和待执行任务。默认只允许自动检测到的内置命令且无额外参数。trustExecutor 显式允许受信自定义执行程序，程序以当前用户身份运行。work.list [LOOP_ID]、work.inbox、work.detail TASK_ID 查阅任务。work.approve、reject、cancel、edit、supplement、retry、rerun 均以 work. 开头并传 TASK_ID，修改和补充用 text。结果不确定时需先核对并在批准时传 verified=true。执行器返回 status（succeeded、failed、waiting_hitl）和 result 字符串。work.audit 查看干预记录。
+flow.execute ID 按队列执行可执行任务：已批准优先，再按创建顺序，每轮最多 10 个，串行执行。每个任务按类型选择 Agent、执行规则和权限，自动分类的任务默认由 executeAgent 只读处理。执行 Agent 收到任务、事件依据、第几次尝试和幂等键 idempotencyKey（okloop-任务 ID），外部操作前应用它查重。执行器明确返回 failed 时，按 executeRetries（默认 2，0 至 5）自动重试，间隔 1、4、16 分钟递增，用完后保持 failed。进程异常导致结果不确定时不自动重试，转为待核对。默认只允许自动检测到的内置命令且无额外参数。trustExecutor 显式允许受信自定义执行程序，程序以当前用户身份运行。work.list [LOOP_ID]、work.inbox、work.detail TASK_ID 查阅任务，任务含 task_type、attempts 和 retry_at。work.done TASK_ID --json '{"text":"已在企信回复：我看下"}' 用于人已经做过的任务：待确认、待执行、已批准或失败的任务直接记为 succeeded，不调用 Agent。text 可选，写成结果「人工已处理：text」并追加到 feedback，同时写一条执行记录（agent_run_id 为空）和审计 manual_done。自进化把它当作人工处理的样本，计入人工纠正，会触发进化。运行中的任务要先取消。work.retype TASK_ID --json '{"type":"rule_xxx"}' 把待确认、待执行、已批准或失败的任务改归到另一条规则，权限和执行说明随规则变化，写审计 retype。work.inbox 每项带 typeName 和所在 Loop 的规则列表 types（key、name、access、confirm）。work.approve、reject、cancel、edit、supplement、retry、rerun 均以 work. 开头并传 TASK_ID，修改和补充用 text，retry 和 rerun 会清零尝试次数。结果不确定时需先核对并在批准时传 verified=true。执行器返回 status（succeeded、failed、waiting_hitl）和 result 字符串。work.audit 查看干预记录。
 
 ## v0.9.0 自进化
 
-flow.evolve LOOP_ID 独立消费事件、分析、执行和反馈。Agent 返回 lessons 数组，每项包含 topic、body、evidence（事件或人工反馈 ID 数组）。同主题同内容至少两个不同依据才生成变更。evolution.lessons SKILL_ID、evolution.list SKILL_ID、evolution.detail PATCH_ID、evolution.approve PATCH_ID、evolution.reject PATCH_ID、evolution.rollback PATCH_ID 和 evolution.forget LESSON_ID。仅管理 references/okloop.md。脱敏采用模式匹配，默认人工审批。Git 自动提交限定该文件，启用 push 会推送当前分支，请使用独立仓库。冲突拒绝覆盖。若状态停留 writing，先核对文件与变更详情。
+数据源用 `okloop core receiver.update SOURCE_ID --json '{"ownerId":"本人发送者ID"}'` 声明身份。仅当事件 senderId（缺失时使用 authorId）匹配且无机器人角色和代发标记时作为本人发言。其他人和身份未明的内容只提供背景。
+
+`okloop core flow.update LOOP_ID --json '{"evolveMaxWaitMs":86400000,"evolveApproval":true}'` 设置最长等待和审批。Loop 或 Skill 任意一处开启审批即需确认，系统也会检查提示词中的常见强制审批表述。请以开关明确约束。flow.status 的 evolve.approval 显示实际审批要求。flow.history 的 input 和 taskIds 显示本轮数据量与关联任务。
+
+
+flow.evolve LOOP_ID 消费上次检查点之后的事件、分析、执行和反馈。自动运行条件（任一满足）：有人工纠正（拒绝、修改、补充、取消）；待处理的分析和执行结果累计达到 evolveMinItems（默认 10）；工作事件达到 evolveMinEvents（默认 10）；最早一条待处理事件或结果已超过 evolveMaxWaitMs（默认 24 小时）。evolveIntervalMs 只负责定时模式的运行间隔。手动运行不受条件限制。Agent 返回 lessons 数组，每项包含 topic、body、personal（个人偏好标 true）、evidence（本人事件、人工操作或已成功或失败的执行记录 ID 数组）。同一任务只算一次，未关联任务的本人事件按会话去重，无会话时按批次去重。个人偏好不能用执行结果作证。同主题同内容至少两个独立依据才生成变更。evolution.lessons SKILL_ID、evolution.list SKILL_ID、evolution.detail PATCH_ID、evolution.approve PATCH_ID、evolution.reject PATCH_ID、evolution.rollback PATCH_ID 和 evolution.forget LESSON_ID。每条经验用 file 指定 references 下的 Markdown 原文，heading 可选，须为唯一的小节标题。归属不明时留作候选。有索引的技能库仅写已有文件。每个目标独立生成补丁，patches 返回全部 ID，patch 为首个 ID。脱敏采用模式匹配，默认人工审批。Git 自动提交限定该文件，启用 push 会推送当前分支，请使用独立仓库。冲突拒绝覆盖。若状态停留 writing，先核对文件与变更详情。
+
+### 无任务的工作复盘
+
+```sh
+okloop core flow.update LOOP_ID --json '{"evolveTrigger":"auto","evolveMinEvents":10,"evolveMinItems":10,"evolveMaxWaitMs":86400000}'
+okloop core flow.status LOOP_ID
+okloop core flow.evolve LOOP_ID
+okloop core flow.history LOOP_ID
+okloop core evolution.lessons SKILL_ID
+okloop core evolution.list SKILL_ID
+```
+
+第三条命令会调用真实 Agent，推进进化游标，可能产生费用与变更。仅检查就绪情况时只执行第二条。自动运行需要启用 Loop 并配置进化 Agent。状态中的 `evolve.events` 是待复盘事件数，`items` 是待复盘的分析与执行记录数。不要把两者相加作为独立验证次数。
+
+进化输入的 `threads[].previous` 为历史片段，`current` 引用本轮事件。模型可将对方明确反馈的 ID 放入 `outcomeIds`，将本人回复放入 `evidence`。历史记录的 `detail.conversations` 是传入的会话组数，`detail.outcomeLinks` 保存关联的本人回复与结果事件 ID。用 `okloop core receiver.event EVENT_ID` 核对原文。关联本身不证明问题已解决。
+
+只对确认为自己专用的非聊天操作日志使用 `okloop core receiver.update SOURCE_ID --json '{"personalActivity":true}'`。默认关闭。开启后，符合条件的无发送者操作可支持方法经验，不用于证明个人偏好。禁止对多人共用或混合来源启用。
 
 ## v0.10.0 Playground 与运行监控
 

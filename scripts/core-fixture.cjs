@@ -19,7 +19,7 @@ module.exports.flow = async function (t, program) {
   const f = module.exports(t)
   const { home, agents, create, core } = f
   const skill = await create('personal', { name: 'demo', root: home + '/skill', init: true })
-  const source = await create('receiver', { name: 'demo', mode: 'push', enabled: true })
+  const source = await create('receiver', { name: 'demo', mode: 'push', ownerId: '7', enabled: true })
   const agent = agents.command({
     action: 'create',
     data: {
@@ -40,8 +40,8 @@ module.exports.flow = async function (t, program) {
     analyzeAgent: agent.id,
     executeAgent: agent.id,
     evolveAgent: agent.id,
-    batch: 1,
     requireApproval: false,
+    evolveMinItems: 1,
   }
   const loop = await create('flow', config)
   return {
@@ -51,6 +51,6 @@ module.exports.flow = async function (t, program) {
     source,
     config,
     loop,
-    push: (text, id) => core.push(source.id, JSON.stringify({ text, id }), 'Bearer ' + source.token),
+    push: (text, id) => core.push(source.id, JSON.stringify({ text, id, senderId: 7 }), 'Bearer ' + source.token),
   }
 }

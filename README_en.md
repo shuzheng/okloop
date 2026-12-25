@@ -17,6 +17,7 @@ Imagine a teammate reports a failed build in the morning, adds reproduction step
 - **Keep your existing collectors.** Read JSONL files or push JSON, JSONL and OTLP JSON logs over authenticated HTTP. Schedule scripts or agents with cron expressions or fixed intervals.
 - **Reuse events across Loops.** Each Loop tracks its own position in the event stream and has its own agents and prompts. Enabled Loops wake when work is available.
 - **Review work in progress.** Tasks can pause at creation or during execution. Add context, edit, approve or reject them. If a run is interrupted and its outcome is uncertain, OkLoop asks you to verify it.
+- **Learn from work you do yourself.** OkLoop can review conversations across batches without creating tasks. A follow-up from a colleague can corroborate an outcome. Only independent evidence counts toward verification.
 - **Keep lessons in files you control.** Inspect proposed changes against supporting evidence before writing them. Protect read-only paths, roll back edits and opt into Git commits or pushes.
 - **Use a dashboard or automate with JSON.** Track backlogs, stage activity, task outcomes and trends. Other agents can manage OkLoop through the CLI. Replay events in Playground using local rules or recorded model decisions.
 
@@ -75,7 +76,7 @@ The first pull should return `data.added` equal to `1`, the second `0`. The sear
 | --- | --- |
 | Separate collection from processing | The scheduler runs scripts or agents. The receiver turns files or HTTP requests into events. Existing collectors can run independently. |
 | Recover from interruptions | SQLite commits each file cursor with its events and each analysis cursor with its task decisions. External actions cannot be rolled back with SQLite, so uncertain outcomes require human review. |
-| Distinguish records from lessons | SQLite stores events, tasks and logs. Analysis and execution read your personal Skill. The evolution stage proposes edits to a dedicated file. |
+| Distinguish records from lessons | SQLite stores events, tasks and logs. Analysis and execution read your personal Skill. The evolution stage uses the Skill index to propose edits to relevant Markdown files. |
 | Grant permissions explicitly | Choose agents and prompts for each stage. Configure execution permissions, approvals, file writes and Git pushes separately. |
 
 ## Common commands
@@ -95,7 +96,7 @@ Use `agents`, `jobs` and `core` for live automation. Legacy resources such as `s
 
 - The default database is `~/.okloop/data.db`. Isolate instances with `--home DIR` or `OKLOOP_HOME`. Before upgrading, stop the service and back up the entire data directory and your personal Skill.
 - Events, prompts, responses and logs may contain sensitive information. Local agents may send context to model providers and incur charges. Only use trusted commands, arguments and working directories.
-- Lessons live in `references/okloop.md` inside the personal Skill. Changes require approval by default. Automatic Git commits and pushes are off by default. When migrating collectors, avoid running two schedulers against the same files and cursors.
+- Lessons are routed to the relevant Markdown files in the personal Skill. Changes require approval by default. Automatic Git commits and pushes are off by default. When migrating collectors, avoid running two schedulers against the same files and cursors.
 
 ## Run from source
 

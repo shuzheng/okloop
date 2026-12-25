@@ -58,8 +58,19 @@ function normalize(e) {
 module.exports = function (ctx) {
   const { sql, exec, one, query, atomic, register, every, ulid, audit } = ctx
   const insert = sql.prepare(
-    'INSERT INTO events(id,datasource_id,source,event_type,source_event_id,title,content,url,occurred_at,raw_json,ingested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(datasource_id,source_event_id) DO NOTHING',
+    'INSERT INTO events(id,datasource_id,source,event_type,source_event_id,title,content,url,occurred_at,raw_json,ingested_at,batch_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(datasource_id,source_event_id) DO NOTHING',
   )
+  // A batch is one pull or one push request. Analysis only sees finished batches.
+  exec('UPDATE event_batches SET finished_at=started_at WHERE finished_at IS NULL')
+  function openBatch(id) {
+    const batch = ulid()
+    exec('INSERT INTO event_batches(id,datasource_id,started_at) VALUES(?,?,?)', batch, id, Date.now())
+    return batch
+  }
+  function closeBatch(batch, added) {
+    if (added) exec('UPDATE event_batches SET finished_at=?,added=? WHERE id=?', Date.now(), added, batch)
+    else exec('DELETE FROM event_batches WHERE id=?', batch)
+  }
   const due = new Map()
   const pulls = new Map()
   function invalidate(id) {
@@ -88,6 +99,8 @@ module.exports = function (ctx) {
           icon: 'db',
           order: 0,
         }
+    old.ownerId ??= ''
+    old.personalActivity ??= false
     const c = { ...old }
     for (const [k, v] of Object.entries(data)) {
       if (!Object.hasOwn(old, k) || ['id', 'digest'].includes(k) || typeof v !== typeof old[k])
@@ -95,6 +108,7 @@ module.exports = function (ctx) {
       c[k] = v
     }
     if (
+      c.ownerId !== c.ownerId.trim() || c.ownerId.length > 128 ||
       !c.name.trim() ||
       !['push', 'pull'].includes(c.mode) ||
       !['json', 'jsonl', 'otlp'].includes(c.format) ||
@@ -148,7 +162,7 @@ module.exports = function (ctx) {
       Date.now(),
     )
   }
-  function ingest(c, text, file) {
+  function ingest(c, text, file, batch) {
     let added = 0,
       duplicates = 0,
       invalid = 0
@@ -177,13 +191,13 @@ module.exports = function (ctx) {
           if (c.format === 'jsonl') return { added, duplicates, invalid, retryLine: index }
           continue
         }
-        if (insert.run(ulid(), c.id, ...fields, Date.now()).changes) added++
+        if (insert.run(ulid(), c.id, ...fields, Date.now(), batch).changes) added++
         else duplicates++
       }
     }
     return { added, duplicates, invalid }
   }
-  async function fileBatch(c, file, total, cancelled) {
+  async function fileBatch(c, file, total, cancelled, batch) {
     const fd = fs.openSync(file, 'r')
     try {
       const stat = fs.fstatSync(fd)
@@ -219,7 +233,7 @@ module.exports = function (ctx) {
             end = bytes.indexOf(10, end) + 1
         }
         const result = atomic(() => {
-          const { retryLine, ...counts } = ingest(c, bytes.toString('utf8', start, end), file)
+          const { retryLine, ...counts } = ingest(c, bytes.toString('utf8', start, end), file, batch)
           let consumed = end
           if (retryLine !== undefined) {
             consumed = start
@@ -237,7 +251,6 @@ module.exports = function (ctx) {
           )
           return counts
         })
-        if (result.added) ctx.flow.sourceAdded(c.id)
         for (const k of Object.keys(result)) total[k] += result[k]
         if (result.invalid || end === length) break
         start = end
@@ -265,6 +278,7 @@ module.exports = function (ctx) {
   async function collect(c, cancelled) {
     const { id } = c
     const total = { added: 0, duplicates: 0, invalid: 0, errors: 0 }
+    const batch = openBatch(id)
     try {
       const re = c.match === 'regex' ? new RegExp(c.pattern) : null
       const files = re
@@ -279,7 +293,7 @@ module.exports = function (ctx) {
             path.relative(fs.realpathSync(c.root), fs.realpathSync(file)).startsWith('..')
           )
             continue
-          await fileBatch(c, file, total, cancelled)
+          await fileBatch(c, file, total, cancelled, batch)
           await yieldToIO()
         } catch (e) {
           problem(id, file, e)
@@ -289,7 +303,10 @@ module.exports = function (ctx) {
     } catch (e) {
       problem(id, c.root, e)
       total.errors++
+    } finally {
+      closeBatch(batch, total.added)
     }
+    if (total.added) ctx.flow.sourceAdded(id)
     return total
   }
   ctx.authorize = (id, auth) => {
@@ -301,7 +318,12 @@ module.exports = function (ctx) {
   ctx.push = (id, text, auth) => {
     if (!ctx.authorize(id, auth)) throw Error('认证失效')
     try {
-      const result = atomic(() => ingest(source(id), text))
+      const result = atomic(() => {
+        const batch = openBatch(id)
+        const r = ingest(source(id), text, null, batch)
+        closeBatch(batch, r.added)
+        return r
+      })
       if (result.added) ctx.flow.sourceAdded(id)
       return result
     } catch (e) {
@@ -358,6 +380,25 @@ module.exports = function (ctx) {
       return { id }
     })
   })
+  register('receiver.eventTypes', (id, d) => {
+    const sourceIds = Array.isArray(d?.sourceIds)
+      ? [...new Set(d.sourceIds.filter((s) => typeof s === 'string' && s.trim()))]
+      : []
+    const sourceId = id || d?.sourceId || null
+    if (sourceIds.length) {
+      return query(
+        'SELECT event_type AS type,count(*) AS count FROM events WHERE datasource_id IN (' +
+          sourceIds.map(() => '?').join(',') +
+          ') GROUP BY event_type ORDER BY count DESC,event_type ASC',
+        ...sourceIds,
+      )
+    }
+    return query(
+      'SELECT event_type AS type,count(*) AS count FROM events WHERE (? IS NULL OR datasource_id=?) GROUP BY event_type ORDER BY count DESC,event_type ASC',
+      sourceId,
+      sourceId,
+    )
+  })
   register('receiver.events', (_, d) => {
     const clauses = ['1'],
       args = []
@@ -371,6 +412,20 @@ module.exports = function (ctx) {
       if (d[k]) {
         clauses.push(col + op + '?')
         args.push(d[k])
+      }
+    }
+    if (Array.isArray(d.sourceIds)) {
+      const sourceIds = [...new Set(d.sourceIds.filter((s) => typeof s === 'string' && s.trim()))]
+      if (sourceIds.length) {
+        clauses.push('datasource_id IN (' + sourceIds.map(() => '?').join(',') + ')')
+        args.push(...sourceIds)
+      }
+    }
+    if (Array.isArray(d.types)) {
+      const types = [...new Set(d.types.filter((t) => typeof t === 'string' && t.trim()))]
+      if (types.length) {
+        clauses.push('event_type IN (' + types.map(() => '?').join(',') + ')')
+        args.push(...types)
       }
     }
     if (d.q) {

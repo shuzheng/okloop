@@ -19,7 +19,7 @@ test('automatic, approval, same-session follow-up, edit, rejection, retry, cance
   const detail = (id) => call('work.detail', id)
   const auto = await create('auto')
   await assert.rejects(run(), /信任/)
-  await call('flow.update', loop.id, { trustExecutor: true })
+  await call('flow.update', loop.id, { trustExecutor: true, executeRetries: 0 })
   await run()
   assert.equal((await detail(auto)).status, 'succeeded')
   await call('work.rerun', auto)

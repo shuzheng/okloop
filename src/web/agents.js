@@ -200,11 +200,9 @@ function mountAgents() {
         esc(r.mode) +
         '</p><p>会话 ' +
         esc(r.sessionId) +
-        '</p><pre class="agentResult">' +
-        esc(r.prompt) +
-        '</pre><pre class="agentResult">' +
-        esc(r.output || r.error || '等待回复…') +
-        '</pre>'
+        '</p>' +
+        OkAdmin.pre(r.prompt) +
+        OkAdmin.pre(r.output || r.error || '等待回复…')
       const bar = tools()
       if (r.status === 'running') button('中断', () => api('cancel', id), 'danger', bar)
       if (r.status === 'succeeded' || r.mode !== 'new')

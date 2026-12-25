@@ -190,7 +190,7 @@ module.exports = function (ctx) {
         id: c.id,
         name: c.name,
         enabled: c.enabled,
-        batch: c.batch,
+        nextBatch: flow.nextBatch(c),
         scheduled: c.enabled,
         skill: skill.name,
         ...(options.workbench === true ? rowData(c, skill) : {}),

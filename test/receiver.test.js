@@ -154,3 +154,43 @@ test('qixin envelopes keep raw JSON and use message time and text', () => {
   assert.equal(at, Date.parse(raw.messageTimeReadable))
   assert.deepEqual(JSON.parse(json), raw)
 })
+
+test('eventTypes lists distinct types by source and receiver.events filters by multiple types', async (t) => {
+  const { call, core } = fixture(t)
+  const qixin = await call('receiver.create', null, { name: 'qixin', mode: 'push', format: 'json', enabled: true })
+  const gitlab = await call('receiver.create', null, { name: 'gitlab', mode: 'push', format: 'json', enabled: true })
+  const push = (s, body) => core.push(s.id, JSON.stringify(body), 'Bearer ' + s.token)
+  push(qixin, { id: 'q1', kind: 'im', text: 'hello' })
+  push(qixin, { id: 'q2', kind: 'im', text: 'world' })
+  push(qixin, { id: 'q3', kind: 'feed', text: 'post' })
+  push(gitlab, { id: 'g1', kind: 'mr', text: 'merge' })
+
+  assert.deepEqual(
+    (await call('receiver.eventTypes', qixin.id)).map((r) => ({ ...r })),
+    [
+      { type: 'im', count: 2 },
+      { type: 'feed', count: 1 },
+    ],
+  )
+  assert.deepEqual(
+    (await call('receiver.eventTypes')).map((r) => ({ ...r })),
+    [
+      { type: 'im', count: 2 },
+      { type: 'feed', count: 1 },
+      { type: 'mr', count: 1 },
+    ],
+  )
+  const multi = await call('receiver.events', null, { sourceId: qixin.id, types: ['im', 'feed'] })
+  assert.equal(multi.length, 3)
+  const multiSources = await call('receiver.events', null, { sourceIds: [qixin.id, gitlab.id], types: ['feed', 'mr'] })
+  assert.equal(multiSources.length, 2)
+  assert.deepEqual(
+    (await call('receiver.eventTypes', null, { sourceIds: [gitlab.id] })).map((r) => ({ ...r })),
+    [{ type: 'mr', count: 1 }],
+  )
+  const onlyFeed = await call('receiver.events', null, { sourceId: qixin.id, types: ['feed'] })
+  assert.equal(onlyFeed.length, 1)
+  assert.equal(onlyFeed[0].event_type, 'feed')
+  const emptyTypes = await call('receiver.events', null, { sourceId: qixin.id, types: [] })
+  assert.equal(emptyTypes.length, 3)
+})

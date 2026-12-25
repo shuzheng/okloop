@@ -50,7 +50,7 @@ test('concurrent starts, port conflict, restart, crash recovery and stop', async
   assert.ok(!log.includes(a.loginUrl.split('#')[1]))
 })
 test('login, origin checks, persistent settings and authentication rotation', async (t) => {
-  const { cli } = fixture(t)
+  const { home, cli } = fixture(t)
   const a = await cli('start', '--port', '0')
   const headers = { Authorization: 'Bearer ' + new URL(a.loginUrl).hash.slice(1) }
   for (const route of ['/workbench', '/api/state', '/api/live', '/api/settings', '/api/revision']) {
@@ -67,7 +67,10 @@ test('login, origin checks, persistent settings and authentication rotation', as
   opts.headers.Origin = a.url
   assert.equal((await fetch(a.url + '/api/settings', opts)).status, 200)
   const b = await cli('restart')
-  assert.equal((await fetch(b.url + '/api/state', { headers })).status, 401)
+  assert.equal((await fetch(b.url + '/api/state', { headers })).status, 200)
+  fs.unlinkSync(path.join(home, 'auth.key'))
+  const c = await cli('restart')
+  assert.equal((await fetch(c.url + '/api/state', { headers })).status, 401)
   assert.equal((await cli('settings', 'get')).data.theme, 'light')
 })
 test('authenticated daemon shares agent jobs with headless clients', async (t) => {

@@ -3,12 +3,11 @@ const test = require('node:test'),
   fs = require('node:fs')
 const { flow } = require('../scripts/core-fixture.cjs')
 const program = `
-const learned=p.skill.experience.includes('concise')
+const learned=p.skill.references.some(f=>f.path==='references/report.md' && require('fs').readFileSync(p.skill.root+'/'+f.path,'utf8').includes('concise'))
 if(p.stage==='analyze'){
- const e=p.events[0]
- reply({decisions:[{action:'CREATE',key:e.id,confirm:false,content:learned?'concise':'missing',eventIds:[e.id],reason:'user'}]})
+ reply({decisions:p.events.map(e=>({action:'CREATE',key:e.id,confirm:false,content:learned?'concise':'missing',eventIds:[e.id],reason:'user'}))})
 }else if(p.stage==='execute')reply({status:'succeeded',result:learned?'concise':'missing'})
-else reply({lessons:p.events.map(e=>({topic:e.content.split('-')[0],body:'concise demo@example.org',evidence:[e.id]}))})
+else reply({lessons:p.events.map(e=>({file:'references/report.md',topic:e.content.split('-')[0],body:'concise demo@example.org',evidence:[e.id]}))})
 `
 test('independent evidence, redaction, approval, adoption by analysis and execution, reject and rollback', async (t) => {
   const { skill, push, call, loop, home } = await flow(t, program)
@@ -20,7 +19,7 @@ test('independent evidence, redaction, approval, adoption by analysis and execut
   }
   const original = fs.readFileSync(skill.root + '/SKILL.md', 'utf8')
   const evolve = () => call('flow.evolve', loop.id)
-  const file = skill.root + '/references/okloop.md'
+  const file = skill.root + '/references/report.md'
   push('report-1')
   assert.equal((await evolve()).patch, null)
   assert.equal((await evolve()).skipped, true)
@@ -73,7 +72,7 @@ test('shared Skill serializes competing patches and preserves human changes and 
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
   assert.match(git('log', '-1', '--oneline'), /OkLoop/)
   assert.match(git('diff'), /human edit/)
-  const file = skill.root + '/references/okloop.md'
+  const file = skill.root + '/references/report.md'
   fs.appendFileSync(file, 'manual')
   await assert.rejects(
     call('evolution.rollback', results.find((r) => r.status === 'fulfilled').value.id),
@@ -88,7 +87,7 @@ test('startup reconciles interrupted approval and rollback without overwriting m
   await call('flow.evolve', loop.id)
   push('topic-2')
   const { patch } = await call('flow.evolve', loop.id)
-  const file = skill.root + '/references/okloop.md'
+  const file = skill.root + '/references/report.md'
   const proposal = await call('evolution.detail', patch)
   core.stop()
   function recover() {
@@ -115,7 +114,7 @@ test('startup reconciles interrupted approval and rollback without overwriting m
 
 test('interruption after file replacement recovers approval and rollback exactly once', async (t) => {
   const { skill, push, loop, call, sql, agents, core } = await flow(t, program)
-  const file = skill.root + '/references/okloop.md'
+  const file = skill.root + '/references/report.md'
   fs.mkdirSync(skill.root + '/references', { recursive: true })
   fs.writeFileSync(file, 'original\n')
   push('topic-1')
@@ -152,4 +151,62 @@ test('interruption after file replacement recovers approval and rollback exactly
     assert.equal(fs.readFileSync(file, 'utf8'), contents)
   }
   service.stop()
+})
+
+test('indexed Skill routes lessons to separate documents and ignores schedules', async t => {
+  const { skill, push, call, loop } = await flow(t, `
+    if (!p.skill.index.includes('tone.md') || p.skill.index.includes('schedules/') ||
+        !p.skill.evolution.includes('verify') || p.skill.references.length) throw Error('bad context')
+    reply({lessons:['tone','tools','unassigned'].map(topic=>({
+      file:topic==='unassigned'?'':'references/'+topic+'.md',heading:'## Notes',
+      topic,body:'verified',evidence:p.events.map(e=>e.id)
+    }))})`)
+  const dir = skill.root + '/references/'
+  fs.mkdirSync(dir + 'evolution')
+  fs.writeFileSync(dir + 'evolution/rules.md', 'verify')
+  fs.writeFileSync(dir + 'INDEX.md', 'references/tone.md\nreferences/tools.md\nschedules/INDEX.md')
+  const before = '## Notes\nold\n## Other\nkeep\n'
+  for (const name of ['tone', 'tools']) fs.writeFileSync(dir + name + '.md', before)
+  push('one')
+  push('two')
+  const { patches } = await call('flow.evolve', loop.id)
+  assert.equal(patches.length, 2)
+  const patch = await call('evolution.approve', patches[0])
+  assert.equal(patch.detail.file, 'references/tone.md')
+  assert.match(fs.readFileSync(dir + 'tone.md','utf8'), /tone · verified\n\n## Other/)
+  assert.equal(fs.readFileSync(dir + 'tools.md','utf8'), before)
+  assert.equal(fs.existsSync(dir + 'okloop.md'), false)
+  const lessons = await call('evolution.lessons', skill.id)
+  assert.equal(lessons.find(l=>l.topic==='unassigned').state, 'candidate')
+  const forgotten = await call('evolution.forget', patch.detail.entries[0].id)
+  assert.equal((await call('evolution.detail', forgotten.patch)).detail.file, patch.detail.file)
+  await call('evolution.rollback', patches[0])
+  assert.equal(fs.readFileSync(dir + 'tone.md','utf8'), before)
+})
+
+test('evolution rejects protected destinations and preserves the checkpoint', async t => {
+  const { call, push, loop, sql } = await flow(t, `
+    reply({lessons:[{file:p.rules,topic:'test',body:'bad',evidence:p.events.map(e=>e.id)}]})`)
+  push('one')
+  push('two')
+  for (const file of ['references/INDEX.md','references/work-content.md','references/../SKILL.md',
+      'schedules/test.md','references/okloop.md','references/knowledge/reading/originals/raw.md']) {
+    await call('flow.update',loop.id,{ evolvePrompt:file })
+    await assert.rejects(call('flow.evolve',loop.id), /路径/)
+  }
+  assert.equal(sql.prepare("SELECT count(*) n FROM evolution_offsets WHERE stream NOT LIKE 'floor:%'").get().n, 0)
+})
+
+test('evolution accepts detailed lessons up to 2000 chars and rejects oversized bodies', async (t) => {
+  const { call, push, loop } = await flow(
+    t,
+    `reply({lessons:[{file:'references/report.md',topic:'详细经验',body:'详'.repeat(Number(p.rules)),evidence:p.events.map(e=>e.id)}]})`,
+  )
+  push('one', 1)
+  push('two', 2)
+  await call('flow.update', loop.id, { evolvePrompt: '2001' })
+  await assert.rejects(call('flow.evolve', loop.id), /1–2000 字符/)
+  await call('flow.update', loop.id, { evolvePrompt: '900' })
+  const r = await call('flow.evolve', loop.id)
+  assert.equal(r.observations, 1)
 })

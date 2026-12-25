@@ -11,6 +11,21 @@ const { serve } = require('./server')
 const metadata = (home) => path.join(home, 'daemon.json')
 const proof = (token, nonce) => crypto.createHmac('sha256', token).update(nonce).digest('hex')
 const secret = () => crypto.randomBytes(32).toString('hex')
+// 登录令牌持久保存在 ~/.okloop/auth.key（0600），daemon 重启后浏览器登录不失效
+function authKey(home) {
+  const file = path.join(home, 'auth.key')
+  try {
+    const saved = fs.readFileSync(file, 'utf8').trim()
+    if (/^[0-9a-f]{64}$/.test(saved)) return saved
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e
+  }
+  const token = secret()
+  const tmp = file + '.' + secret()
+  fs.writeFileSync(tmp, token + '\n', { mode: 0o600, flag: 'wx' })
+  fs.renameSync(tmp, file)
+  return token
+}
 function log(home, event, details = {}) {
   const entry = { time: new Date().toISOString(), pid: process.pid, event, ...details }
   fs.appendFileSync(path.join(home, 'daemon.log'), JSON.stringify(entry) + '\n', { mode: 0o600 })
@@ -108,7 +123,7 @@ async function host(home, port) {
   const agents = require('./runner').runner(store.sql)
   const jobs = require('./scheduler').scheduler(store.sql, agents)
   const core = require('./core').core(store.sql, agents)
-  const token = secret()
+  const token = authKey(home)
   let stopping = false
   function shutdown() {
     if (stopping) return

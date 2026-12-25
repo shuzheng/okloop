@@ -65,7 +65,7 @@ async function migrationChecks() {
     )
     db.close()
     let store = open(home)
-    assert.equal(store.sql.prepare('SELECT count(*) n FROM schema_migrations').get().n, 10)
+    assert.equal(store.sql.prepare('SELECT count(*) n FROM schema_migrations').get().n, 11)
     store.close()
     db = new DatabaseSync(file)
     db.exec('INSERT INTO schema_migrations VALUES(99,0)')
@@ -86,7 +86,7 @@ async function migrationChecks() {
         0,
       )
       db.close()
-      pass('migration-upgrade-and-rollback', 'preview upgrade to 10; incompatible/broken roll back')
+      pass('migration-upgrade-and-rollback', 'preview upgrade to 11; incompatible/broken roll back')
     } finally {
       fs.rmSync(broken, { recursive: true, force: true })
     }

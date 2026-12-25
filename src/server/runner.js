@@ -3,13 +3,17 @@ const { spawn } = require('node:child_process')
 const { ulid } = require('../shared/model')
 const { registry } = require('./agents')
 
+// access: none (no tools), read (read files, skill dirs added), write (granted per task type).
+const READ_TOOLS = 'Read,Grep,Glob'
 function invocation(agent, nativeId) {
-  const { type, args } = agent
+  const { type, args, access = 'none', dirs = [], allowedTools = [] } = agent
+  const addDirs = dirs.flatMap((d) => ['--add-dir', d])
   if (type === 'codex')
     return [
       'exec',
-      '--sandbox',
-      'read-only',
+      ...(access === 'write'
+        ? ['--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...addDirs]
+        : ['--sandbox', 'read-only']),
       ...(nativeId ? ['resume'] : []),
       '--json',
       '--skip-git-repo-check',
@@ -22,8 +26,13 @@ function invocation(agent, nativeId) {
       '-p',
       '--output-format',
       'json',
-      '--tools',
-      '',
+      ...(access === 'none'
+        ? ['--tools', '']
+        : access === 'read'
+          ? ['--tools', READ_TOOLS, '--allowedTools', READ_TOOLS, ...addDirs]
+          : allowedTools.length
+            ? ['--allowedTools', [READ_TOOLS, ...allowedTools].join(','), '--permission-mode', 'dontAsk', ...addDirs]
+            : ['--permission-mode', 'bypassPermissions', ...addDirs]),
       ...args,
       ...(nativeId ? ['--resume', nativeId] : []),
     ]
@@ -279,6 +288,10 @@ function runner(sql) {
     const run = start(id, data, overrides)
     return active.get(run.id)
   }
-  return { command, close, scheduled, invoke }
+  function available(id) {
+    const profile = profiles({ action: 'get', id })
+    return [...active.values()].filter((j) => j.run.agentId === id).length < profile.concurrency
+  }
+  return { command, close, scheduled, invoke, available }
 }
 module.exports = { runner, invocation, decode }

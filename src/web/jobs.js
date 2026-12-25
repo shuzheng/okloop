@@ -232,11 +232,10 @@ function mountJobs({ body, esc, api, page, handle, button, tools, version }) {
         '<br>结束 ' +
         date(r.endedAt) +
         (r.retryAt ? '<br>计划重试 ' + date(r.retryAt) : '') +
-        '</p><p>标准输出</p><pre class="agentResult">' +
-        esc(r.output || '—') +
-        '</pre><p>错误与诊断</p><pre class="agentResult">' +
-        esc([r.error, r.stderr].filter((v, i, a) => v && a.indexOf(v) === i).join('\n') || '—') +
-        '</pre>'
+        '</p><p>标准输出</p>' +
+        OkAdmin.pre(r.output || '—') +
+        '<p>错误与诊断</p>' +
+        OkAdmin.pre([r.error, r.stderr].filter((v, i, a) => v && a.indexOf(v) === i).join('\n') || '—')
       const bar = tools()
       if (r.status === 'running' || r.retryAt)
         button(

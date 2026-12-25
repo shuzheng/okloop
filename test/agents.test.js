@@ -136,3 +136,15 @@ test('discovery saves both native agents without launching, duplicating or repla
     process.env.PATH = old
   }
 })
+
+test('access levels map to Agent tool and sandbox flags', () => {
+  const claude = (x) => invocation({ type: 'claude', args: [], ...x })
+  const codex = (x) => invocation({ type: 'codex', args: [], ...x })
+  assert.deepEqual(claude({}).slice(3, 5), ['--tools', ''])
+  const read = claude({ access: 'read', dirs: ['/skill'] })
+  assert.ok(read.includes('Read,Grep,Glob') && read.includes('/skill') && !read.includes('bypassPermissions'))
+  const write = claude({ access: 'write', allowedTools: ['Bash(multica *)'] })
+  assert.ok(write.includes('Read,Grep,Glob,Bash(multica *)') && write.includes('dontAsk'))
+  assert.equal(codex({ access: 'read' })[2], 'read-only')
+  assert.equal(codex({ access: 'write' })[2], 'workspace-write')
+})

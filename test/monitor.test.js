@@ -8,7 +8,7 @@ test('same events, prompt comparison without mutations, metrics reconcile with p
     t,
     `
  if(p.stage==='execute')reply({status:'succeeded',result:'done'})
- else reply({decisions:[{action:'CREATE',key:'task',eventIds:[p.events[0].id],content:'test',confirm:true,reason:'user'}]})`,
+ else reply({decisions:[{action:'CREATE',key:'task',eventIds:p.events.map(e=>e.id),content:'test',confirm:true,reason:'user'}]})`,
   )
   const summary = () => call('monitor.overview')
   assert.equal((await summary()).successRate, null)
@@ -46,11 +46,12 @@ test('same events, prompt comparison without mutations, metrics reconcile with p
     stats.trends.events.reduce((a, b) => a + b),
     2,
   )
-  assert.equal(stats.loops[0].inputs[0].consumed, 1)
+  // Both events share one analysis window.
+  assert.equal(stats.loops[0].inputs[0].consumed, 2)
   const row = (await call('monitor.overview', null, { workbench: true })).loops[0]
   assert.deepEqual(
     row.charts.map((series) => series.reduce((a, b) => a + b, 0)),
-    [2, 1, 1, 0],
+    [2, 2, 1, 0],
   )
   assert.equal(row.rounds, 1)
   assert.equal(row.latest.succeeded.title, 'test')
@@ -134,7 +135,7 @@ test('push, enable and approval wake a Loop without timers or idle runs', async 
   await until(async () => (await all()).length === 3)
   await sleep(1100)
   assert.deepEqual(sql.prepare('SELECT stage FROM phase_runs ORDER BY rowid').all().map(r => r.stage),
-    ['analyze','analyze','execute','analyze'])
+    ['analyze','execute','analyze'])
 })
 
 test('startup ignores legacy intervals, failed analysis backs off without advancing', async (t) => {
@@ -172,9 +173,9 @@ test('pause during analysis lets the current call finish and holds the rest unti
   await call('flow.update', loop.id, { enabled:true, evolveAgent:'' })
   core.begin(assert.fail)
   push('a', 1)
-  push('b', 2)
   const history = () => call('flow.history', loop.id)
   await until(async () => (await history())[0]?.status === 'running')
+  push('b', 2)
   await call('flow.update', loop.id, { enabled:false })
   await until(async () => (await history())[0]?.status === 'succeeded')
   await sleep(150)

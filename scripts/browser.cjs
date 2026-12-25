@@ -81,7 +81,9 @@ const cli = (...args) =>
     await checkToolbar()
     await checkHover()
     await p.mouse.move(80, 140, { steps: 5 })
-    await p.locator('.feedback').first().waitFor({ state: 'attached' })
+    await p.mouse.down()
+    await p.locator('.feedback.ring').first().waitFor({ state: 'attached' })
+    await p.mouse.up()
     await p.click('#settingsButton')
     await p.waitForFunction(() => document.querySelector('#settings pre').textContent.includes('started'))
     assert.equal(cli('daemon-logs').data[0].event, 'started')
@@ -150,8 +152,9 @@ const cli = (...args) =>
     await click('历史')
     await admin.getByText(/手动 · 成功/).waitFor()
     await click('返回列表')
-    await click('启用')
-    await click('暂停')
+    await admin.locator('.jobSwitch[aria-checked=false]').click()
+    await admin.locator('.jobSwitch[aria-checked=true]:not(.busy)').click()
+    await admin.locator('.jobSwitch[aria-checked=false]:not(.busy)').waitFor()
     await click('编辑')
     await admin.locator('[name=mode]').selectOption('cron')
     await admin.locator('[name=cron]').fill('0 9 * * 1-5')
@@ -162,6 +165,7 @@ const cli = (...args) =>
     await p.click('nav [data-admin=sources]')
     await click('新建数据源')
     await admin.locator('[name=name]').fill('push demo')
+    await admin.locator('[name=ownerId]').fill('7')
     await admin.locator('[name=mode]').selectOption('push')
     await admin.locator('.sourcePicker summary').click()
     assert.equal(await admin.locator('.sourcePicker button svg').count(), 16)
@@ -178,7 +182,7 @@ const cli = (...args) =>
         await fetch(token.url, {
           method: 'POST',
           headers: { Authorization: token.Authorization },
-          body: '{"text":"demo-browser"}',
+          body: '{"text":"demo-browser","senderId":7}',
         })
       ).status,
       200,
@@ -189,7 +193,7 @@ const cli = (...args) =>
     assert.equal(await admin.locator('.sourcePicker summary').textContent(), 'GitLab 动态')
     await click('返回上一页')
     await click('事件')
-    await admin.getByText(/demo-browser/).waitFor()
+    await admin.getByText(/demo-browser/).first().waitFor()
     await click('关闭管理')
 
     await p.click('nav [data-admin=loops]')
@@ -199,7 +203,7 @@ const cli = (...args) =>
     await admin.locator('[name=analyzeAgent]').selectOption({ label: 'Echo' })
     await click('保存')
     await admin.getByText('example loop', { exact: true }).waitFor()
-    await admin.getByText('仅手动', { exact: true }).waitFor()
+    await admin.locator('.flowCard .jobSwitch[aria-checked=false]').waitFor()
     await admin.locator('.flowLinks summary').click()
     await click('游标')
     await admin.locator('pre:has-text("seq")').waitFor()
@@ -255,7 +259,7 @@ const cli = (...args) =>
     const program = `
       const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
       const r=p.stage==='analyze'?{decisions:p.events.map(e=>({action:'CREATE',content:'核对采集结果',reason:'sample',key:e.id,eventIds:[e.id],confirm:true}))}:
-        p.stage==='evolve'?{lessons:[{topic:'汇报',body:'先列结果，再附依据',evidence:p.events.map(e=>e.id)}]}:
+        p.stage==='evolve'?{lessons:[{file:'references/report.md',topic:'汇报',body:'先列结果，再附依据',evidence:p.events.map(e=>e.id)}]}:
         {status:'succeeded',result:'reviewed'}
       console.log(JSON.stringify(r))
     `
@@ -272,9 +276,9 @@ const cli = (...args) =>
     await admin.locator('.taskRow').click()
     await admin.locator('.taskDecisions .primary').waitFor()
     assert.equal(await admin.locator('.primary').count(), 1)
-    assert.equal(await admin.locator('pre').count(), 0)
+    assert.equal(await admin.locator('pre:visible').count(), 0)
     await admin.locator('.taskRecords summary').first().click()
-    await admin.getByText('demo-browser').waitFor()
+    await admin.getByText('demo-browser').first().waitFor()
     await admin.locator('.taskEditor summary').first().click()
     await admin.locator('.taskEditor textarea').first().waitFor()
     assert.ok(await admin.evaluate((el) => el.scrollWidth <= el.clientWidth))
@@ -292,7 +296,7 @@ const cli = (...args) =>
     await fetch(token.url, {
       method: 'POST',
       headers: { Authorization: token.Authorization },
-      body: '{"text":"demo-followup"}',
+      body: '{"text":"demo-followup","senderId":7}',
     })
     const patch = core('flow.evolve', flow.id).patch
     await p.click('nav [data-admin=skills]')
@@ -308,14 +312,14 @@ const cli = (...args) =>
     await p.locator('.loopRow [data-ref=phase1]').waitFor()
     assert.equal(await p.locator('[data-ref=loopInfo] strong').textContent(), 'example loop')
     assert.equal(await p.locator('.loopRow .metric').count(), 4)
-    assert.equal(await p.locator('.loopRow .written').textContent(), '2')
-    assert.equal(await p.locator('.loopRow .consumed').textContent(), '1')
-    assert.equal(await p.locator('[data-ref=out3] .qty').textContent(), '1')
+    assert.equal(await p.locator('.loopRow .written').getAttribute('data-value'), '2')
+    assert.equal(await p.locator('.loopRow .consumed').getAttribute('data-value'), '1')
+    assert.equal(await p.locator('[data-ref=out3] .qty').getAttribute('data-value'), '1')
     await p.click('[data-ref=out3]')
     await admin.getByText('核对采集结果').waitFor()
     await click('关闭管理')
     await p.click('[data-ref=src0]')
-    await admin.getByText(/demo-followup/).waitFor()
+    await admin.getByText(/demo-followup/).first().waitFor()
     await click('关闭管理')
     await p.click('#run')
     await click('取消')
@@ -338,7 +342,7 @@ const cli = (...args) =>
         String(width),
       )
     }
-    assert.equal(await p.locator('.loopRow .written').textContent(), '2')
+    assert.equal(await p.locator('.loopRow .written').getAttribute('data-value'), '2')
     // A live refresh must update the existing row, without starting a simulated round.
     await p.click('#pause')
     await fetch(token.url, {
@@ -346,9 +350,9 @@ const cli = (...args) =>
       headers: { Authorization: token.Authorization },
       body: '{"text":"later"}',
     })
-    await p.waitForFunction(() => document.querySelector('.written')?.textContent === '3')
-    assert.equal(await p.locator('.consumed').textContent(), '1')
-    assert.equal(await p.locator('[data-ref=queued]').textContent(), '2')
+    await p.waitForFunction(() => document.querySelector('.written')?.dataset.value === '3')
+    assert.equal(await p.locator('.consumed').getAttribute('data-value'), '1')
+    assert.equal(await p.locator('[data-ref=queued]').getAttribute('data-value'), '2')
     await p.click('#pause')
     await p.click('[data-ref=phase0]')
     await admin.getByText('example loop · 分析历史').waitFor()
@@ -362,7 +366,7 @@ const cli = (...args) =>
     await p.waitForFunction(() => document.querySelectorAll('.loopRow').length === 2, null, {
       timeout: 8000,
     })
-    assert.deepEqual(await p.locator('.consumed').allTextContents(), ['1', '0'])
+    assert.deepEqual(await p.locator('.consumed').evaluateAll(nodes => nodes.map(n => n.dataset.value)), ['1', '0'])
     await p.click('#view')
     await p.locator('#loopOptions input').first().uncheck()
     assert.equal(await p.locator('.loopRow:visible').count(), 1)

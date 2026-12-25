@@ -224,11 +224,14 @@ async function boot() {
     s,
   ])
   const states = [
-    ['待执行', 'clock', blue, 'pending · approved'],
-    ['执行中', 'run', iris, 'running'],
+    ['待执行', 'clock', blue, 'pending'],
+    ['已批准', 'checkBox', mint, 'approved'],
     ['待我确认', 'hand', amber, 'waiting_hitl'],
+    ['执行中', 'run', iris, 'running'],
     ['已完成', 'done', mint, 'succeeded'],
     ['执行失败', 'error', red, 'failed'],
+    ['已拒绝', 'x', red, 'rejected'],
+    ['已取消', 'pause', '#8a8fa6', 'cancelled'],
   ]
   const phases = [
     [
@@ -265,13 +268,13 @@ async function boot() {
     ['skills', 'book', '个人 Skill'],
   ]
   const [home, ...panels] = nav
+  // 「工作台」放在菜单组第一位，是当前页；其余项打开右侧面板
   $('nav').innerHTML =
+    '<div class="panelTools" role="group" aria-label="工作台导航">' +
     '<button class="navItem active" aria-current="page" data-open="home" title="回到工作台顶部">' +
     icon(home[1]) +
     home[2] +
     '</button>' +
-    '<div class="panelTools" role="group" aria-label="管理面板">' +
-    '<span class="panelLabel" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path class="scanLine" d="M15 5v14"/><path d="M18 8h.1m-.1 4h.1m-.1 4h.1"/></svg>管理</span>' +
     panels
       .map(
         ([key, i, n]) => '<button class="navItem" data-admin="' + key + '">' + icon(i) + n + '</button>',
@@ -280,7 +283,7 @@ async function boot() {
     '</div>'
   mountAgents()
   if (connected) $('#agentsBtn').insertAdjacentHTML('afterbegin', icon('robot'))
-  for (const button of all('.panelTools button')) {
+  for (const button of all('.panelTools button:not([data-open=home])')) {
     button.setAttribute('aria-haspopup', 'dialog')
     button.setAttribute('aria-controls', 'admin')
     button.title = '打开右侧面板 · ' + button.textContent
@@ -545,7 +548,7 @@ async function boot() {
     const metrics = [
       ['采集事件', 'inbox', hot, '条', 'db'],
       ['已分析事件', 'activity', blue, '条', 'phase0'],
-      ['完成任务', 'checkBox', iris, '项', 'out3'],
+      ['完成任务', 'checkBox', iris, '项', 'out4'],
       ['沉淀经验', 'spark', mint, '条', 'phase2'],
     ]
     $('.metrics').innerHTML = metrics
@@ -1019,16 +1022,17 @@ async function boot() {
         ]
     let serial = 0
     function makeTask(title, s, src, extra = {}) {
-      return { id: ++serial, title, s, src: src % sources.length, stamp: clock(), ...extra }
+      return { id: ++serial, title, s, src: src % sources.length, stamp: clock(), born: Date.now(), ...extra }
     }
     const statusIndex = {
       pending: 0,
-      approved: 0,
-      running: 1,
+      approved: 1,
       waiting_hitl: 2,
-      succeeded: 3,
-      failed: 4,
-      rejected: 5,
+      running: 3,
+      succeeded: 4,
+      failed: 5,
+      rejected: 6,
+      cancelled: 7,
     }
     const tasks = state.tasks
       .filter((t) => t.loopId === config.id)
@@ -1185,13 +1189,34 @@ async function boot() {
     tabs.innerHTML = ['全部', ...labels]
       .map((s, k) => '<button data-filter="' + (k - 1) + '">' + icon(tabIcons[k]) + s + '</button>')
       .join('')
+    // 选中背景是一块独立滑块：切换时滑到目标标签，滑块内有流光和扫光
+    const ink = document.createElement('span')
+    ink.className = 'filterInk'
+    ink.setAttribute('aria-hidden', 'true')
+    tabs.prepend(ink)
+    const placeInk = (instant) => {
+      const b = tabs.querySelector('button.chosen')
+      if (!b || !b.offsetWidth) return
+      if (instant) ink.classList.add('still')
+      ink.style.width = b.offsetWidth + 'px'
+      ink.style.transform = 'translateX(' + b.offsetLeft + 'px)'
+      if (instant) requestAnimationFrame(() => ink.classList.remove('still'))
+    }
+    new ResizeObserver(() => placeInk(true)).observe(tabs)
     function selectFilter(f) {
       if (filter !== f) previousRows = null
+      const moved = filter !== f
       filter = f
-      for (const tab of tabs.children) {
+      for (const tab of tabs.querySelectorAll('button')) {
         const chosen = Number(tab.dataset.filter) === f
         tab.classList.toggle('chosen', chosen)
         tab.setAttribute('aria-pressed', String(chosen))
+      }
+      placeInk(false)
+      if (moved) {
+        ink.classList.remove('flash')
+        void ink.offsetWidth
+        ink.classList.add('flash')
       }
       refreshLog()
     }
@@ -1284,13 +1309,6 @@ async function boot() {
         bars = $('#bars')
       const queued = total() - analyzed()
       flip($('#queued'), queued)
-      if (!queued) {
-        if (bars.dataset.order !== 'clear') {
-          bars.dataset.order = 'clear'
-          bars.innerHTML = '<div class="queueClear">' + icon('done') + '暂无积压</div>'
-        }
-        return
-      }
       if (bars.dataset.order !== ids.join()) {
         bars.dataset.order = ids.join()
         bars.innerHTML = ids
@@ -1314,7 +1332,8 @@ async function boot() {
         button.title = label
         button.setAttribute('aria-label', label)
         button.firstElementChild.textContent = fmt(count)
-        button.children[1].style.height = (count / peak) * 45 + '%'
+        button.children[1].style.height = 'max(2px, ' + (count / peak) * 45 + '%)'
+        button.classList.toggle('zero', !count)
       })
     }
     function updateCounts() {
@@ -1338,11 +1357,14 @@ async function boot() {
     // Counters and packets share the same snapshot. The first paint never replays old work.
     let snapshot = null
     const outputStates = [
-      ['pending', 'approved'],
-      ['running'],
+      ['pending'],
+      ['approved'],
       ['waiting_hitl'],
+      ['running'],
       ['succeeded'],
       ['failed'],
+      ['rejected'],
+      ['cancelled'],
     ]
     const outputCount = (row, i) => outputStates[i].reduce((n, key) => n + (row.statuses[key] || 0), 0)
     let fedRun = null
@@ -1366,7 +1388,7 @@ async function boot() {
       // Analysis takes the batch from storage when the phase starts, so animate ingest -> analyze then.
       const analysis = row.stages[0] || {},
         backlog = row.inputs.reduce((n, s) => n + Math.max(0, s.total - s.consumed), 0),
-        inFlight = Math.min(backlog, row.batch || backlog)
+        inFlight = Math.min(backlog, row.nextBatch ?? backlog)
       if (analysis.status === 'running' && animated && inFlight > 0) {
         if (fedRun !== analysis.started) {
           fedRun = analysis.started
@@ -1384,7 +1406,7 @@ async function boot() {
           if (n > 0) {
             pulse('dispatch', n, 0.9)
             pulse('out' + i, n, 1.2, 0.9)
-            if (i === 3 || i === 4) pulse('ring1', n, 1.5)
+            if (i === 4 || i === 5) pulse('ring1', n, 1.5)
           }
         })
         const n = row.learned - previous.learned
@@ -1453,7 +1475,7 @@ async function boot() {
         flip($('#out' + i + ' .qty'), list.length)
         $('#out' + i + ' small').textContent = list[0]?.title || '暂无任务'
       })
-      ;[total(), analyzed(), live ? outputCount(snapshot, 3) : byState(3).length, learned].forEach(
+      ;[total(), analyzed(), live ? outputCount(snapshot, 4) : byState(4).length, learned].forEach(
         (v, i) => flip($('#num' + i), v),
       )
       refreshLog()
@@ -1573,17 +1595,17 @@ async function boot() {
               .at(-1)
         batch.running = q
         if (q) {
-          q.s = 1
+          q.s = 3
           q.stamp = clock()
           log(2, '开始执行 · ' + q.title, 'task' + q.id, q.src)
-          work[1] = byState(1).length
+          work[1] = byState(3).length
           pulse('ring1', work[1], duration)
-          routeTask(1)
+          routeTask(3)
         }
       } else if (step === 5) {
         const q = batch.running
         if (q) {
-          q.s = 3
+          q.s = 4
           q.stamp = clock()
           if (q.ic === 'book') {
             learned++
@@ -1591,10 +1613,10 @@ async function boot() {
             pulseSkill()
           }
           log(2, '执行完成 · ' + q.title, 'task' + q.id, q.src)
-          routeTask(3)
+          routeTask(4)
         }
         work[1] = 0
-        chart(2, byState(3).length)
+        chart(2, byState(4).length)
         work[2] = batch.size + (q ? 1 : 0)
         pulse('ring2', work[2], duration)
       } else {
@@ -1862,7 +1884,6 @@ async function boot() {
           states
             .map(([n, ic, c, d], i) => link('out' + i, n, d, ic, c, fmt(byState(i).length)))
             .join('') +
-          (byState(5).length ? sub('已拒绝') + byState(5).map(taskOpt).join('') : '') +
           sub('执行阶段') +
           phaseLink(1) +
           sideEvents((e) => e.kind === 2)
@@ -2062,11 +2083,11 @@ async function boot() {
       }
       applyOrder(i)
     }
-    async function act(action) {
-      const key = current().id,
-        q = tasks.find((item) => key === 'task' + item.id)
+    async function act(action, target) {
+      const key = target ? 'task' + target.id : current().id,
+        q = target || tasks.find((item) => key === 'task' + item.id)
       if (!q || ![2, 4].includes(q.s)) return
-      if (q.record) {
+      if (q.record && action !== 'done') {
         try {
           await OkAdmin.commit([{ resource: 'tasks', action, id: q.record }])
         } catch (e) {
@@ -2075,26 +2096,28 @@ async function boot() {
         }
       }
       q.approved = action === 'approve'
-      q.s = action === 'reject' ? 5 : 0
+      q.s = action === 'reject' ? 6 : action === 'approve' ? 1 : action === 'done' ? 4 : 0
       q.stamp = clock()
-      if (q.s === 0) {
+      if (q.s === 0 || q.s === 1) {
         tasks.splice(tasks.indexOf(q), 1)
         tasks.push(q)
       }
-      const msg = { approve: '已通过并排队', reject: '已拒绝', retry: '已重新排队' }[action]
+      const msg = { approve: '已通过并排队', reject: '已拒绝', retry: '已重新排队', done: '人工已处理' }[action]
       log(2, msg + ' · ' + q.title, key, q.src)
       events[0].actor = '人工操作'
       refresh()
       updateInbox()
+      if (target) {
+        pulse('out' + q.s, 1)
+        return
+      }
       if (stack.at(-2)?.id === 'out2') goBack()
       else {
         drawer.close()
         toast('模拟任务' + msg)
       }
-      if (q.s === 0) {
-        pulse('out0', 1)
-        light('out0')
-      }
+      pulse('out' + q.s, 1)
+      light('out' + q.s)
     }
     return {
       root,
@@ -2136,13 +2159,15 @@ async function boot() {
         tasks: tasks.map((q) => ({
           id: q.record || 'preview-' + q.id,
           title: q.title,
-          status: q.approved && q.s === 0 ? 'approved' : (states[q.s] || rejected)[3].split(' ')[0],
+          status: (states[q.s] || rejected)[3],
         })),
         activity: events.slice(0, 25),
         history,
         experience: skillLogs.slice(0, 10),
       }),
       approvals: () => byState(2).map((q) => link('task' + q.id, q.title, q.reason, q.ic, amber)),
+      approvalItems: () => byState(2),
+      approve: (q, action) => act(action, q),
       render() {
         if (!stage.hidden) draw()
       },
@@ -2328,6 +2353,31 @@ async function boot() {
       (groups || '<div class="empty">所有待确认任务已处理</div>')
     )
   }
+  function openDemoInbox() {
+    OkInbox.open({
+      load: () =>
+        controllers.map((c, owner) => ({
+          name: configs[owner].name,
+          items: c.approvalItems().map((q) => ({
+            id: owner + ':' + q.id,
+            q,
+            owner,
+            title: q.title,
+            createdAt: q.born,
+            chips: '<span class="eventSource">' + icon(q.ic || 'file') + '<span>模拟任务</span></span>',
+            body: '<p>' + (q.reason || '') + '</p><p class="hint">仅模拟审批，页面不会发送消息、修改文件或写入日历。</p>',
+          })),
+        })),
+      act: (item, action) => controllers[item.owner].approve(item.q, action),
+      after: updateInbox,
+      detail(item) {
+        OkInbox.close()
+        stack.length = 0
+        stack.push({ id: 'task' + item.q.id, owner: item.owner })
+        renderDetail()
+      },
+    })
+  }
   // The drawer can navigate to a task in a hidden Loop. Its owner is independent of the summary.
   function openDetail(id, owner = active) {
     if (id === 'home') {
@@ -2337,6 +2387,11 @@ async function boot() {
     }
     if (live) {
       controllers[owner]?.openLive(id)
+      return
+    }
+    if (id === 'out2') {
+      if (drawer.open) drawer.close()
+      openDemoInbox()
       return
     }
     if (!drawer.open) stack.length = 0

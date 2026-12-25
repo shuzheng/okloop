@@ -84,9 +84,8 @@ module.exports = function (ctx) {
     audit(id ? 'update' : 'create', 'personal', c.id)
     return c
   }
-  function info(id) {
-    const { root } = get(id),
-      files = []
+  function listFiles(root) {
+    const files = []
     function walk(dir) {
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
         if (ent.name.startsWith('.') || ent.isSymbolicLink()) continue
@@ -98,6 +97,11 @@ module.exports = function (ctx) {
     }
     if (fs.realpathSync(root) !== root) throw Error('目录已改变')
     walk(root)
+    return files
+  }
+  function info(id) {
+    const { root } = get(id),
+      files = listFiles(root)
     let status = null,
       history = ''
     try {
@@ -106,15 +110,41 @@ module.exports = function (ctx) {
     } catch {}
     return { root, files, status, history }
   }
-  function context(id) {
+  function optional(root, file) {
+    return fs.existsSync(safe(root, file)) ? read(root, file) : ''
+  }
+  function context(id, evolve = false) {
     const { root } = get(id)
-    const memory = 'references/okloop.md'
-    const learned = fs.existsSync(safe(root, memory)) ? read(root, memory) : ''
+    const index = optional(root, 'references/INDEX.md')
+      .split('\n').filter(line => !line.includes('schedules/')).join('\n').slice(0, 12000)
+    const references = index ? [] : listFiles(root)
+      .filter(f => f.startsWith('references/') || /^skills\/[^/]+\/SKILL.md$/.test(f))
+      .slice(0, 200).map(path => ({ path }))
     return {
       root,
       instructions: read(root, 'SKILL.md').slice(0, 18000),
-      experience: learned.slice(-12000),
+      index,
+      references,
+      ...(evolve && {
+        evolution: ['rules', 'quality', 'maintenance'].map(name =>
+          optional(root, 'references/evolution/' + name + '.md').slice(0, 3500)),
+      }),
     }
+  }
+  // Resolve canonical paths only. Generated indexes, raw material and owner-managed
+  // documents cannot be selected by model output, including on case-insensitive disks.
+  function target(skill, file, create = false) {
+    if (typeof file !== 'string' || !file.startsWith('references/') ||
+        path.normalize(file) !== file || !file.endsWith('.md') ||
+        /[\\\x00-\x1f:*?\[\]]|(?:^|\/)(?:index|skill|work-content|okloop)\.md$|\/(?:originals|evolution|schedules)\//i.test(file))
+      throw Error('经验目标路径不允许')
+    const dest = safe(skill.root, file)
+    if (fs.existsSync(dest)) {
+      if (!listFiles(skill.root).includes(file)) throw Error('请使用原始文件路径')
+    } else if (!create || fs.existsSync(safe(skill.root, 'references/INDEX.md'))) {
+      throw Error('经验目标文件不存在')
+    }
+    return file
   }
   register('personal.create', (_, d) => save(null, d))
   register('personal.update', save)
@@ -136,5 +166,5 @@ module.exports = function (ctx) {
     }).done
     return result
   })
-  ctx.personal = { get, context, safe, read, git }
+  ctx.personal = { get, context, target, safe, read, git }
 }

@@ -427,9 +427,43 @@ const OkAdmin = (() => {
       )
     }
   })
+
+  // Pretty JSON with token colours; values are escaped before markup is added.
+  function jsonHTML(value) {
+    const text = JSON.stringify(value, null, 2) ?? ''
+    return esc(text).replace(
+      /(&quot;(?:[^&\\]|&(?!quot;)|\\.)*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+      (m, str, colon, word, num) =>
+        str
+          ? '<span class="' + (colon ? 'jKey' : 'jStr') + '">' + str + '</span>' + (colon || '')
+          : word
+            ? '<span class="' + (word === 'null' ? 'jNull' : 'jBool') + '">' + word + '</span>'
+            : '<span class="jNum">' + num + '</span>',
+    )
+  }
+  // A <pre> block: objects and JSON / JSONL text are highlighted, anything else stays plain.
+  function pre(value, fallback = '') {
+    if (value != null && typeof value === 'object') return '<pre class="agentResult jsonView">' + jsonHTML(value) + '</pre>'
+    const text = String(value ?? '') || fallback
+    const trimmed = text.trim()
+    if (/^[\[{]/.test(trimmed)) {
+      try {
+        return '<pre class="agentResult jsonView">' + jsonHTML(JSON.parse(trimmed)) + '</pre>'
+      } catch {}
+      const lines = trimmed.split(/\n+/)
+      if (lines.length > 1)
+        try {
+          const parsed = lines.map((line) => JSON.parse(line))
+          return '<pre class="agentResult jsonView">' + parsed.map(jsonHTML).join('\n') + '</pre>'
+        } catch {}
+    }
+    return '<pre class="agentResult">' + esc(text) + '</pre>'
+  }
   modal.querySelector('[aria-label="关闭管理"]').onclick = () => modal.close()
   return {
     esc,
+    jsonHTML,
+    pre,
     navigate,
     version: () => navSeq,
     commit,
