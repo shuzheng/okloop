@@ -450,6 +450,7 @@ function mountConsole() {
         ['mode', '接入', ['pull', 'push']],
         ['ownerId', '本人发送者 ID（可选）'],
         ['personalActivity', '仅本人操作日志（非消息源）', 'checkbox'],
+        ['role','数据用途',[['active','主动事件 · 触发分析'],['record','工作记录 · 总结与复盘'],['context','辅助上下文 · 仅供检索']]],
         ['format', '格式', ['jsonl', 'json', 'otlp']],
         ['root', '绝对目录'],
         ['match', '路径规则', ['glob', 'regex']],
@@ -459,7 +460,7 @@ function mountConsole() {
         ['icon', '图标', Object.keys(sourceIcons), 'db'],
         ['enabled', '启用', 'checkbox'],
       ],
-      { ...s, name: sourceLabel(s) || '' },
+      { role:s.recordOnly?'record':'active', ...s, name: sourceLabel(s) || '' },
       async (data) => {
         const result = await save('receiver', s, data)
         if (result.token) reveal(result)
@@ -977,6 +978,24 @@ function mountConsole() {
         {
           编辑: () => editFlow(f),
           历史: () => flowHistory(f),
+          事项:async()=>{
+            const items=await call('items.list',f.id)
+            page(f.name+' · 工作事项',items.length?'':'<p>还没有工作事项</p>')
+            for(const i of items){
+              body.insertAdjacentHTML('beforeend','<article><strong>'+esc(i.title)+'</strong><p>'+esc(i.progress||'')+' · '+esc(i.state)+(i.follow_at?' · '+date(i.follow_at):'')+'</p></article>')
+              buttons({时间线:async()=>inspect(i.title,await call('items.detail',i.id),flows),
+                跟进:async()=>{const t=prompt('跟进时间，例如 2026-12-31 10:00');if(t){const at=Date.parse(t);if(!Number.isFinite(at))throw Error('时间无效');await call('items.update',i.id,{follow_at:at,state:'waiting'});await flows()}},
+                结束:async()=>{await call('items.update',i.id,{state:'done'});await flows()}},body.lastElementChild)
+            }
+          },
+          版本:async()=>{
+            const versions=await call('flow.versions',f.id)
+            page(f.name+' · 配置版本')
+            for(const v of versions){
+              body.insertAdjacentHTML('beforeend','<details><summary>'+ (v.created?date(v.created):'升级前配置')+'</summary>'+show(v.config)+'</details>')
+              buttons({恢复:async()=>{if(confirm('恢复该版本？已有游标将保留。')){await call('flow.restore',f.id,{version:v.id});await flows()}}},body.lastElementChild)
+            }
+          },
         },
         row,
       )
@@ -1571,13 +1590,18 @@ function mountConsole() {
       editable = wait || ['approved', 'pending'].includes(t.status)
     const controls = buttons({
       返回: back,
-      批准: wait && act('approve', { verified: true }, () => note),
+      '授权本次操作': wait && t.risk && (async()=>{
+        if(confirm('仅允许以下操作一次，5 分钟内有效\n'+t.risk.operation)) await act('authorize',{requestId:t.risk.id})()
+      }),
+      批准: wait && !t.risk && act('approve', { verified: true }, () => note),
       我已处理: ['waiting_hitl', 'pending', 'approved', 'failed'].includes(t.status) && done,
       拒绝: wait && act('reject'),
       取消: (editable || t.status === 'running') && act('cancel'),
       重试: t.status === 'failed' && act('retry'),
       重新执行: ['succeeded', 'cancelled', 'rejected'].includes(t.status) && act('rerun'),
     })
+    if(t.risk) body.insertAdjacentHTML('beforeend',show(JSON.parse(t.risk.operation)))
+    if(t.evidence?.length) body.insertAdjacentHTML('beforeend',show(t.evidence))
     controls.classList.add('taskDecisions')
     let note = null
     for (const b of controls.children) {
@@ -1626,7 +1650,7 @@ function mountConsole() {
               title: text,
               chips: type + copy.chip,
               body: rest || (t.content.trim() !== text.trim() ? '<p>' + esc(t.content) + '</p>' : ''),
-              uncertain: !!t.uncertain,
+              uncertain: !!t.uncertain,risk:t.risk,
               createdAt: t.created_at,
               type: t.task_type,
               types: t.types || [],
@@ -1635,6 +1659,10 @@ function mountConsole() {
         }))
       },
       async act(item, action, note, rule) {
+        if(action==='approve' && item.risk){
+          if(!confirm('仅授权一次，5 分钟内有效\n'+item.risk.operation)) return false
+          return call('work.authorize',item.id,{requestId:item.risk.id})
+        }
         if (action === 'approve' && item.uncertain && !confirm('已核对外部结果并确认可以继续？')) return false
         if (action === 'approve' && rule && rule !== item.type) await call('work.retype', item.id, { type: rule })
         if (action === 'done') return call('work.done', item.id, { text: note })
@@ -1978,5 +2006,5 @@ function mountConsole() {
     const [agents, skills] = await Promise.all([call('agents'), call('personal.list')])
     return [agents.length, skills.length]
   }
-  return { overview, tools, openNode, confirmRound, setupCounts }
+  return { call,overview, tools, openNode, confirmRound, setupCounts }
 }

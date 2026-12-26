@@ -74,6 +74,7 @@ okloop logs list --where "{\"targetId\":\"$TASK_ID\"}"
 
 ```sh
 okloop jobs create --json '{"name":"探活","command":"date","intervalMs":60000}'
+okloop jobs update ID --json '{"collectRound":true,"sourceId":"PULL_SOURCE_ID","validation":"json","overlap":"skip"}'
 okloop jobs create --json '{"name":"早报","kind":"agent","agentId":"AGENT_ID","prompt":"生成早报","cron":"0 9 * * 1-5"}'
 okloop jobs list
 okloop jobs get ID
@@ -164,11 +165,11 @@ okloop core flow.create --json '{"name":"工作","sourceIds":["SOURCE"],"skillId
 
 触发方式 Trigger：auto（默认，上游产出就绪就运行）、timer（就绪且距上次运行满 IntervalMs 才运行，IntervalMs 默认 3600000，范围 1 分钟至 30 天）、manual（只手动）。后台每 15 秒兜底检查一次启用的 Loop，只做只读查询，就绪时才调用 Agent。分析与执行可并行，各阶段自身串行，共享 Agent 时受并发上限约束。
 
-分析按采集批次消费。一次 Pull 采集或一次 Push 请求是一个批次，采集中的批次不会被读取。自动模式下新批次入库后分析空闲即运行，analyzeMaxEvents（默认 200，1 至 1000）仅限制单次输入。按完成顺序取整批，单批超过上限时才拆开，剩余部分下一轮处理。游标按入库顺序推进，不会重复或遗漏。旧字段 batch 和各阶段 WindowMs 已移除，传入会报错。
+分析按采集批次消费。一次 Pull 采集或一次 Push 请求是一个批次，采集中的批次不会被读取。有采集轮次时，自动分析要等这一轮定时任务全部结束、数据源拉取完成，并且分析空闲。没有采集轮次任务时，新批次入库后分析空闲即运行，analyzeMaxEvents（默认 200，1 至 1000）仅限制单次输入。按完成顺序取整批，单批超过上限时才拆开，剩余部分下一轮处理。游标按入库顺序推进，不会重复或遗漏。旧字段 batch 和各阶段 WindowMs 已移除，传入会报错。
 
 分析时自动召回相关上下文：同会话（sessionId 等字段）和同发送人的历史事件、关键词命中的历史事件（共最多 24 条），以及未完成任务和与这些事件关联的任务。flow.history 每轮分析记录 input（batches、events、deferred）和 recall（召回的事件及原因、任务 key、检索词）。分析和自进化 Agent 以只读权限运行，可按需读取个人 Skill 目录里的 references。
 
-flow.status ID 返回各阶段 running 和 ready 状态、触发方式、下一轮分析事件数 nextBatch、可执行和等待重试的任务数、自进化待处理条数和人工纠正数，用于排查“为什么没跑”。flow.round ID 手动运行一轮。阶段异常时自动重试间隔从 5 秒递增至最多 5 分钟。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，type 由 Agent 自主命名或匹配已有规则，覆盖本批全部事件。提示词总长上限 65536 字符，放不下时先裁剪历史和任务，再按数据源顺序缩小本批。monitor.overview 的 nextBatch 同上。
+flow.status ID 返回各阶段 running 和 ready 状态、触发方式、下一轮分析事件数 nextBatch、分析是否在等采集轮次 waitingCollect、可执行和等待重试的任务数、自进化待处理条数和人工纠正数，用于排查“为什么没跑”。flow.round ID 手动运行一轮。阶段异常时自动重试间隔从 5 秒递增至最多 5 分钟。requireApproval 默认 true。flow.analyze ID 手动分析，flow.history ID 查决策，flow.cursors ID 查进度。模型必须返回 decisions 数组，每项含 action、key、content、布尔 confirm、reason 和 eventIds，type 由 Agent 自主命名或匹配已有规则，覆盖本批全部事件。提示词总长上限 65536 字符，放不下时先裁剪历史和任务，再按数据源顺序缩小本批。monitor.overview 的 nextBatch 同上。
 
 不必枚举任务。Agent 从任务目标和个人 Skill 中选择处理方式，自动生成的类别存为 `auto:类别名`，不会因为同名获得工具权限。flow.update 在有阶段运行时不再报错：校验通过后返回 pendingApply=true，当前阶段结束后自动生效，期间不启动新阶段，手动运行会拒绝。flow.status 和 flow.list 也带 pendingApply。任务规则推荐用 taskRules 传 Markdown 表格原文，列为 规则、什么时候用、人工确认（始终确认/由分析判断/无需确认）、权限（无/只读/可写）、允许工具、执行 Agent（名称）、执行说明，表格外文字为补充说明。保存时解析成 taskTypes，key 由规则名生成（rule_ 加哈希），格式错误会报行号。示例：okloop core flow.update ID --json '{"taskRules":"| 规则 | 什么时候用 | 人工确认 | 权限 |\n|---|---|---|---|\n| 问题排查 | 查日志定位问题 | 无需确认 | 只读 |"}'。也可直接传 taskTypes 数组，此时会反向生成 taskRules。taskTypes 是数组，每项：key（小写字母开头，如 multica_issue）、name、description（什么时候用，给分析看）、prompt（执行规则）、agentId（留空用 executeAgent）、confirm（always 始终确认；agent 由分析判断；never 无需确认）、access（none 无工具，默认；read 只读；write 可执行外部操作）、allowedTools（write 时允许的 Claude Code 工具，如 ["Bash(multica *)"]；留空则不限工具）。未填 confirm 时按 always。配置了类型后，分析选不出类型的任务一律进入 waiting_hitl。requireApproval 为 true 时所有新任务仍需确认。示例：okloop core flow.update ID --json '{"taskTypes":[{"key":"multica_issue","name":"创建 Multica issue","description":"群里有人提需求或报 bug","prompt":"先查重再创建","access":"write","allowedTools":["Bash(multica *)"],"confirm":"always"}]}'。
 
@@ -200,6 +201,7 @@ okloop core evolution.list SKILL_ID
 
 进化输入的 `threads[].previous` 为历史片段，`current` 引用本轮事件。模型可将对方明确反馈的 ID 放入 `outcomeIds`，将本人回复放入 `evidence`。历史记录的 `detail.conversations` 是传入的会话组数，`detail.outcomeLinks` 保存关联的本人回复与结果事件 ID。用 `okloop core receiver.event EVENT_ID` 核对原文。关联本身不证明问题已解决。
 
+只把事件当本人工作记录、不据此单独建任务时，使用 `okloop core receiver.update SOURCE_ID --json '{"recordOnly":true}'`。默认关闭。分析若只引用这类事件，服务端会丢掉创建任务的决定并推进游标。任务还引用了其他数据源的事件时，这些记录仍可作为背景。
 只对确认为自己专用的非聊天操作日志使用 `okloop core receiver.update SOURCE_ID --json '{"personalActivity":true}'`。默认关闭。开启后，符合条件的无发送者操作可支持方法经验，不用于证明个人偏好。禁止对多人共用或混合来源启用。
 
 ## v0.10.0 Playground 与运行监控
@@ -211,3 +213,35 @@ okloop core monitor.compare --json '{"ids":["EVENT_ID"],"a":{"prompt":"包含「
 ```
 
 Playground 只读历史文本（每条前 2000 字），使用独立内存对象，不调用 Agent 或工具。规则模拟只识别上述包含、排除、人工确认、需审批、沉淀语法，默认全部创建。提供 a.decisions 和 b.decisions 数组可对比两份已有模型决策。模拟执行只记录预期动作，经验差异为文本预览。
+
+Claude Code 可写执行加载操作护栏。普通批准不解除风险拦截。核对 work.detail 中的 risk.operation 后，可对该任务的同一条操作授权一次，五分钟内有效。
+
+分析会续用该 Loop 上一次成功的分析会话，连续 20 轮后新开会话。flow.history 的 sessionId 是本轮分析会话。任务的最近执行结果在下一轮分析的 outcomes 里。
+
+## 工作成效与事项
+
+```sh
+okloop report today
+okloop report yesterday --loop LOOP_ID
+okloop report weekly
+okloop report timeline LOOP_ID --from 1798190000000 --to 1798276400000
+okloop report effects LOOP_ID --json '{"period":"weekly"}'
+okloop report review LOOP_ID --json '{"metric":"precision","sample":"TASK_ID","value":1}'
+okloop report replay LOOP_ID --json '{"samples":[{"id":"EVENT_ID","expected":true}],"variants":{"hermes":[true],"okloop":[false]}}'
+okloop report ask LOOP_ID --json '{"period":"today","question":"今天做了哪些工作？"}'
+okloop report rounds
+okloop core receiver.update SOURCE_ID --json '{"role":"record"}'
+okloop core items.list LOOP_ID
+okloop core items.detail ITEM_ID
+okloop core items.update ITEM_ID --json '{"state":"done"}'
+okloop core flow.versions LOOP_ID
+okloop core flow.restore LOOP_ID --json '{"version":"VERSION_ID"}'
+okloop core work.authorize TASK_ID --json '{"requestId":"REQUEST_ID"}'
+okloop mcp
+```
+
+时间段使用毫秒时间戳，含起点、不含终点。summary、timeline 返回同一份结构化数据，含该时间段内变更的任务、当前全部待确认、阶段记录、事项历史和各源事件数。ask 调用分析 Agent，可能产生费用。mcp 提供 stdio 只读工具，不开放审批、执行或写入。
+
+review 可用 detection、missing、duplicate、precision、recall、autonomy、accuracy。比例指标用 1 表示符合，计数指标用 1 表示发生，0 表示相反。同一 Loop、指标、样本编号重复提交会覆盖，按最后标注时间计。replay 按样本顺序比较已有的布尔预测，不运行外部命令。
+
+定时任务默认不加入采集轮次。validation 支持 auto（识别显式错误）、json（还要求完整 ok=true）、archive（还校验本轮声明写入的归档存在且非空）及 exit（仅退出码）。绑定的数据源暂停时该采集任务跳过自动调度。

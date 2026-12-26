@@ -15,7 +15,7 @@ function migrate(sql) {
     sql.exec(
       'CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)',
     )
-    const files = ['001.sql', '002.sql', '003.sql', '004.sql', '005.sql', '006.sql', '007.sql', '008.sql', '009.sql', '010.sql', '011.sql']
+    const files = ['001.sql', '002.sql', '003.sql', '004.sql', '005.sql', '006.sql', '007.sql', '008.sql', '009.sql', '010.sql', '011.sql', '012.sql', '013.sql']
     const versions = sql.prepare('SELECT version FROM schema_migrations ORDER BY version').all()
     if (versions.length > files.length || versions.some((row, i) => row.version !== i + 1))
       throw Error('数据库版本不兼容，已停止迁移')

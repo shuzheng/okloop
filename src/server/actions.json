@@ -1,8 +1,10 @@
 {
   "receiver": "list create update delete rotate pull cursors errors events eventTypes event eventDelete",
   "personal": "list create update delete info preview test",
-  "flow": "list create update delete round analyze history cursors status execute evolve",
-  "work": "list inbox detail approve reject cancel supplement edit retype done retry rerun audit",
+  "flow": "list create update delete round analyze history cursors status execute evolve versions restore",
+  "work": "list inbox detail approve reject cancel supplement edit retype done retry rerun audit authorize",
   "evolution": "list lessons detail approve reject rollback forget",
-  "monitor": "overview errors compare"
+  "monitor": "overview errors compare",
+  "items": "list detail update",
+  "report": "summary effects review ask replay rounds"
 }

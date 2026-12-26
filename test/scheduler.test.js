@@ -65,6 +65,8 @@ function fixture(t) {
       time += ms
       service.tick()
     },
+    roundOpen: () => service.roundOpen(),
+    sql: db.sql,
     restart: async () => {
       await service.close()
       service = scheduler(db.sql, agents, () => time)
@@ -143,9 +145,7 @@ test('failed claim preserves the deadline and interrupted work is never replayed
     action: 'create',
     data: { name: 'demo', command: 'true', enabled: true, intervalMs: 1000 },
   })
-  sql.exec(
-    "CREATE TRIGGER reject_attempt BEFORE INSERT ON job_runs BEGIN SELECT RAISE(ABORT,'fail'); END",
-  )
+  sql.exec("CREATE TRIGGER reject_attempt BEFORE INSERT ON job_runs BEGIN SELECT RAISE(ABORT,'fail'); END")
   now = 2000
   assert.throws(() => service.tick(), /fail/)
   assert.equal(service.command({ action: 'get', id }).nextAt, 2000)
@@ -177,4 +177,52 @@ test('shell job output over 1 MiB tail-truncates and succeeds on exit 0', async 
   assert.match(r.output, /^\[输出超过 1 MiB，已保留末尾内容\]\n/)
   assert.ok(r.output.endsWith('TAIL_MARKER'))
   assert.ok(r.output.length < 1100000)
+})
+
+test('collect round starts the same interval together and stays open until every job finishes', async (t) => {
+  const { cmd, create, tick, wait, roundOpen, sql } = fixture(t)
+  const first = create({ enabled: true, collectRound: true, command: 'sleep 0.2', intervalMs: 1000 })
+  const second = create({ enabled: true, collectRound: true, command: 'sleep 0.4', intervalMs: 1000 })
+  sql.prepare('UPDATE jobs SET next_at=? WHERE id=?').run(102000, second)
+  tick(1000)
+  assert.equal(cmd('runs', first).length, 1)
+  assert.equal(cmd('runs', second).length, 1)
+  assert.equal(roundOpen(), true)
+  await wait(cmd('runs', first)[0].id)
+  assert.equal(roundOpen(), true)
+  await wait(cmd('runs', second)[0].id)
+  for (let i = 0; i < 50 && roundOpen(); i++) await sleep(20)
+  assert.equal(roundOpen(), false)
+})
+
+test('shell job that prints ok false is failed even when the exit code is 0', async (t) => {
+  const { cmd, create, wait } = fixture(t)
+  const id = create({
+    command: process.execPath + ` -e "console.log(JSON.stringify({ok:false,error:'feed failed'}))"`,
+  })
+  const run = await wait(cmd('run', id).id)
+  assert.equal(run.exitCode, 0)
+  assert.equal(run.status, 'failed')
+  assert.match(run.error, /feed failed/)
+})
+
+test('late job settles next round without double starting', async (t) => {
+  const { cmd, create, tick, wait, roundOpen, sql } = fixture(t)
+  const id = create({ enabled: true, collectRound: true, command: 'sleep 0.2', intervalMs: 1000 })
+  tick(1000)
+  tick(1000)
+  assert.equal(cmd('runs', id).length, 1)
+  await wait(cmd('runs', id)[0].id)
+  await sleep(30)
+  assert.equal(roundOpen(), false)
+  const rows = sql.prepare('SELECT results FROM collection_rounds ORDER BY rowid').all()
+  assert.equal(JSON.parse(rows[0].results)[id].late, true)
+  assert.equal(JSON.parse(rows[1].results)[id].carried, true)
+})
+test('strict collection rejects partial success and malformed JSON', async (t) => {
+  const { cmd, create, wait } = fixture(t)
+  for (const output of ['oops', '{"ok":true,"nested":{"ok":false}}']) {
+    const id = create({ validation: 'json', command: "echo '" + output + "'" })
+    assert.equal((await wait(cmd('run', id).id)).status, 'failed')
+  }
 })

@@ -2,11 +2,15 @@
 const { ulid } = require('../shared/model')
 const { nextAt, validate } = require('./schedule')
 
-function scheduler(sql, agents, now = Date.now) {
+function scheduler(sql, agents, now = Date.now, hooks = {}) {
   const active = new Map()
   let timer,
     stopping = false
-  const unpack = (row) => ({ ...JSON.parse(row.config), id: row.id, nextAt: row.next_at })
+  const rounds = new Map()
+  const unpack = (row) => {
+    const config = JSON.parse(row.config)
+    return { ...config, collectRound: config.collectRound === true, id: row.id, nextAt: row.next_at }
+  }
   function atomic(fn) {
     sql.exec('BEGIN IMMEDIATE')
     try {
@@ -47,15 +51,27 @@ function scheduler(sql, agents, now = Date.now) {
       durationMs: endedAt - run.startedAt,
     })
     const config = job(run.jobId)
-    const retry =
-      config.enabled && ['failed', 'timeout'].includes(status) && run.attempt <= config.retries
+    const retry = config.enabled && ['failed', 'timeout'].includes(status) && run.attempt <= config.retries
     save(run, retry ? endedAt + config.retryDelayMs : null)
     active.delete(run.id)
+    for (const round of rounds.values()) {
+      if (round.closing || (round.id !== run.roundId && round.results[run.jobId]?.awaiting !== run.id))
+        continue
+      round.results[run.jobId] = {
+        id: run.id,
+        status,
+        retry: !!retry && round.id === run.roundId,
+        carried: round.id !== run.roundId,
+      }
+      persist(round)
+    }
+    settleRound()
   }
-  function start(config, trigger, dueAt = now(), previous) {
+  function start(config, trigger, dueAt = now(), previous, roundId = previous?.roundId) {
     const run = {
       id: ulid(),
       jobId: config.id,
+      roundId,
       trigger,
       dueAt,
       startedAt: now(),
@@ -83,6 +99,7 @@ function scheduler(sql, agents, now = Date.now) {
           save(run)
         }
         active.set(run.id, {
+          id: run.id,
           jobId: config.id,
           cancel: task.cancel,
           done: task.done.then((details) => finish(run, details)),
@@ -93,21 +110,155 @@ function scheduler(sql, agents, now = Date.now) {
     }
     return { ...run }
   }
+  const jobs = () => sql.prepare('SELECT * FROM jobs').all().map(unpack)
+  const inRound = (config) => config.enabled && config.collectRound
+  function enabledSource(id) {
+    return (
+      !id ||
+      !!sql
+        .prepare(
+          "SELECT 1 FROM datasources WHERE id=? AND mode='pull' AND json_extract(config_json,'$.enabled')",
+        )
+        .get(id)
+    )
+  }
+  function persist(r) {
+    sql
+      .prepare(
+        'INSERT INTO collection_rounds VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET results=excluded.results,ended=excluded.ended',
+      )
+      .run(r.id, r.started, r.deadline, r.ended || null, JSON.stringify(r.members), JSON.stringify(r.results))
+  }
+  function openRound(members, deadline) {
+    const r = {
+      id: ulid(),
+      started: now(),
+      deadline,
+      members: members.map((j) => ({ id: j.id, source: j.sourceId || null })),
+      results: {},
+      starting: true,
+    }
+    persist(r)
+    rounds.set(r.id, r)
+    return r
+  }
+  function settleRound() {
+    for (const r of rounds.values()) {
+      if (stopping || r.closing || r.starting) continue
+      const pending = r.members.filter((m) => {
+        const last = r.results[m.id]
+        return (
+          !last ||
+          last.awaiting ||
+          (last.retry &&
+            (sql.prepare('SELECT retry_at FROM job_runs WHERE id=?').get(last.id)?.retry_at ||
+              [...active.values()].some((t) => t.jobId === m.id)))
+        )
+      })
+      if (pending.length && now() < r.deadline) continue
+      for (const m of pending) r.results[m.id] = { ...r.results[m.id], late: true }
+      r.closing = true
+      const ids = r.members.some((m) => !m.source)
+        ? null
+        : r.members.filter((m) => !r.results[m.id]?.late).map((m) => m.source)
+      Promise.resolve()
+        .then(() => hooks.roundClosed?.(ids))
+        .then((pulls) => {
+          r.results.pulls = pulls
+        })
+        .catch((e) => {
+          r.results.error = e.message
+          hooks.onError?.(e)
+        })
+        .finally(() => {
+          r.ended = now()
+          persist(r)
+          rounds.delete(r.id)
+          hooks.wake?.()
+        })
+    }
+  }
+  function alignRound() {
+    const groups = new Map()
+    for (const config of jobs().filter((job) => inRound(job) && !job.cron && job.nextAt)) {
+      const list = groups.get(config.intervalMs) || []
+      list.push(config)
+      groups.set(config.intervalMs, list)
+    }
+    for (const list of groups.values()) {
+      const due = Math.min(...list.map((job) => job.nextAt))
+      for (const job of list)
+        if (job.nextAt !== due) sql.prepare('UPDATE jobs SET next_at=? WHERE id=?').run(due, job.id)
+    }
+  }
   function tick() {
     if (stopping) return
     const current = now()
+    settleRound()
     for (const row of sql
-      .prepare('SELECT id,job_id,retry_at,body FROM job_runs WHERE retry_at<=?')
+      .prepare('SELECT job_id,retry_at,body FROM job_runs WHERE retry_at<=?')
       .all(current)) {
-      start(job(row.job_id), 'retry', row.retry_at, JSON.parse(row.body))
+      const c = job(row.job_id)
+      if (!enabledSource(c.sourceId)) {
+        sql.prepare('UPDATE job_runs SET retry_at=NULL WHERE job_id=?').run(c.id)
+        continue
+      }
+      const prior = JSON.parse(row.body)
+      const r = inRound(c) && !rounds.has(prior.roundId) ? openRound([c], current + c.timeoutMs) : null
+      start(c, 'retry', row.retry_at, prior, r?.id || prior.roundId)
+      if (r) r.starting = false
     }
-    for (const row of sql.prepare('SELECT * FROM jobs WHERE next_at<=?').all(current)) {
-      const config = unpack(row)
-      start(config, 'timer', row.next_at)
+    const due = sql.prepare('SELECT * FROM jobs WHERE next_at<=?').all(current).map(unpack)
+    const groups = new Map()
+    for (const c of due) {
+      if (!inRound(c)) {
+        start(c, 'timer', c.nextAt)
+        continue
+      }
+      const group = c.cron ? 'cron:' + c.nextAt : 'interval:' + c.intervalMs
+      if (!groups.has(group)) groups.set(group, [])
     }
+    if (groups.size) {
+      for (const c of jobs().filter(inRound)) {
+        const key = c.cron ? 'cron:' + c.nextAt : 'interval:' + c.intervalMs
+        groups.get(key)?.push(c)
+      }
+      for (const group of groups.values()) {
+        const anchor = Math.min(...group.map((j) => j.nextAt))
+        const deadline = nextAt(group[0], current, anchor)
+        const members = group.filter((j) => enabledSource(j.sourceId))
+        const r = members.length ? openRound(members, deadline) : null
+        try {
+          for (const c of group) {
+            const prior = [...active.values()].find((t) => t.jobId === c.id)
+            if (!members.includes(c) || prior) {
+              if (prior && members.includes(c)) {
+                r.results[c.id] = { awaiting: prior.id }
+                persist(r)
+              }
+              sql.prepare('UPDATE jobs SET next_at=? WHERE id=?').run(deadline, c.id)
+              continue
+            }
+            start(c, 'timer', anchor, null, r.id)
+          }
+        } finally {
+          if (r) r.starting = false
+        }
+      }
+    }
+    settleRound()
   }
   function begin(onError) {
     if (timer) return
+    hooks.onError = onError
+    alignRound()
+    for (const row of sql.prepare('SELECT * FROM collection_rounds WHERE ended IS NULL').all())
+      rounds.set(row.id, {
+        ...row,
+        members: JSON.parse(row.members),
+        results: JSON.parse(row.results),
+        deadline: now(),
+      })
     for (const { body } of sql.prepare("SELECT body FROM job_runs WHERE status='running'").all()) {
       const run = JSON.parse(body)
       finish(run, { status: 'interrupted', error: '服务异常退出，旧进程状态未知' })
@@ -138,9 +289,14 @@ function scheduler(sql, agents, now = Date.now) {
         .all(id)
     const old = action === 'create' ? null : job(id)
     if (action === 'get') return old
-    if (action === 'run') return start(old, 'manual')
-    if (!['create', 'update', 'delete', 'enable', 'disable'].includes(action))
-      throw Error('未知定时任务操作')
+    if (action === 'run') {
+      const r = inRound(old) ? openRound([old], now() + old.timeoutMs) : null
+      const run = start(old, 'manual', now(), null, r?.id)
+      if (r) r.starting = false
+      settleRound()
+      return run
+    }
+    if (!['create', 'update', 'delete', 'enable', 'disable'].includes(action)) throw Error('未知定时任务操作')
     if (
       action !== 'disable' &&
       action !== 'enable' &&
@@ -164,6 +320,11 @@ function scheduler(sql, agents, now = Date.now) {
       action === 'disable'
         ? { ...fields, enabled: false }
         : validate(action === 'enable' ? { enabled: true } : data, fields, agents.command)
+    if (
+      config.sourceId &&
+      !sql.prepare("SELECT 1 FROM datasources WHERE id=? AND mode='pull'").get(config.sourceId)
+    )
+      throw Error('请绑定有效的 Pull 数据源')
     const key = oldId || ulid()
     const unchanged = prior && fields.intervalMs === config.intervalMs && fields.cron === config.cron
     const due = config.enabled ? (unchanged ? prior : nextAt(config, now())) : null
@@ -176,7 +337,8 @@ function scheduler(sql, agents, now = Date.now) {
           .run(key, config.agentId || null, JSON.stringify(config), due)
         if (old && action !== 'enable') clear()
       })
-    return { ...config, id: key, nextAt: due }
+    if (!dry) alignRound()
+    return dry ? { ...config, id: key, nextAt: due } : job(key)
   }
   async function close() {
     stopping = true
@@ -185,6 +347,11 @@ function scheduler(sql, agents, now = Date.now) {
     tasks.forEach((t) => t.cancel())
     await Promise.all(tasks.map((t) => t.done))
   }
-  return { begin, tick, command, close }
+  function roundOpen(ids) {
+    return [...rounds.values()].some((r) =>
+      r.members.some((m) => !ids || !m.source || ids.includes(m.source)),
+    )
+  }
+  return { begin, tick, command, close, roundOpen }
 }
 module.exports = { scheduler }

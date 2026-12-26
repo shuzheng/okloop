@@ -1,6 +1,6 @@
 'use strict'
 const { ulid } = require('../shared/model')
-function core(sql, agents) {
+function core(sql, agents, hooks = {}) {
   const query = (statement, ...args) => sql.prepare(statement).all(...args)
   const one = (statement, ...args) => sql.prepare(statement).get(...args)
   const exec = (statement, ...args) => sql.prepare(statement).run(...args)
@@ -44,13 +44,22 @@ function core(sql, agents) {
     p.finally(() => active.delete(p)).catch(() => {})
     return p
   }
-  Object.assign(context, { register, every, track, stopping: () => stopped })
+  Object.assign(context, {
+    register,
+    every,
+    track,
+    stopping: () => stopped,
+    collectRoundOpen: hooks.collectRoundOpen,
+  })
   require('./receiver')(context)
   require('./personal')(context)
+  require('./items')(context)
   require('./flow')(context)
   require('./work')(context)
   require('./evolution')(context)
   require('./monitor')(context)
+  context.command = command
+  require('./reports')(context)
   let timer
   function begin(log) {
     context.flow.start(log)
@@ -70,6 +79,22 @@ function core(sql, agents) {
   }
   return {
     command,
+    wake: context.flow.wakeAll,
+    afterCollectRound(ids) {
+      return track(async () => {
+        const results = {}
+        const sources = await handlers['receiver.list']()
+        for (const source of sources)
+          if (source.enabled && source.mode === 'pull' && (!ids || ids.includes(source.id))) {
+            try {
+              results[source.id] = await handlers['receiver.pull'](source.id)
+            } catch (e) {
+              results[source.id] = { error: e.message }
+            }
+          }
+        return results
+      })
+    },
     begin,
     push: context.push,
     authorize: context.authorize,

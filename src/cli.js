@@ -32,12 +32,25 @@ async function main() {
   const foreground = option('foreground', true)
   const home = resolveHome(option('home'))
   const asyncRun = option('async', true)
+  const reportLoop=args[0]==='report'?option('loop'):undefined
+  const [from,to]=args[0]==='report'?[option('from'),option('to')]:[]
   const [key, action, id, ...extra] = args
+  if(key==='mcp')return require('./server/mcp')(home)
+  if(key==='report'){
+    const send=await require('./server/runtime').serviceCall(home,'core')
+    const data=json?parse(json):stdin?parse(fs.readFileSync(0,'utf8')):{}
+    if(from)data.from=Number(from)
+    if(to)data.to=Number(to)
+    if(['today','yesterday','weekly'].includes(action))data.period=action
+    const name=['today','yesterday','weekly','timeline'].includes(action)?'summary':action
+    return output({ok:true,data:await send({action:'report.'+name,id:reportLoop||id,data})})
+  }
   if (help || !key || ['help', 'schema'].includes(key))
     return output({
       ok: true,
       commands: [
         'core RESOURCE.ACTION [ID] [--json JSON | --stdin] [--yes]',
+        'report today|yesterday|weekly|timeline|summary|effects|review|ask|replay|rounds [LOOP_ID] [--json JSON]', 'mcp',
         'init',
         'start [--port 3210] [--foreground]',
         'stop',
@@ -82,6 +95,7 @@ async function main() {
           'timeoutMs',
           'retries',
           'retryDelayMs',
+          'collectRound','sourceId','validation',
           'overlap',
           'enabled',
         ],

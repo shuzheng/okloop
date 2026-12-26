@@ -58,7 +58,7 @@ function normalize(e) {
 module.exports = function (ctx) {
   const { sql, exec, one, query, atomic, register, every, ulid, audit } = ctx
   const insert = sql.prepare(
-    'INSERT INTO events(id,datasource_id,source,event_type,source_event_id,title,content,url,occurred_at,raw_json,ingested_at,batch_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(datasource_id,source_event_id) DO NOTHING',
+    'INSERT INTO events(rowid,id,datasource_id,source,event_type,source_event_id,title,content,url,occurred_at,raw_json,ingested_at,batch_id) VALUES((SELECT n+1 FROM event_watermark),?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(datasource_id,source_event_id) DO NOTHING',
   )
   // A batch is one pull or one push request. Analysis only sees finished batches.
   exec('UPDATE event_batches SET finished_at=started_at WHERE finished_at IS NULL')
@@ -101,13 +101,18 @@ module.exports = function (ctx) {
         }
     old.ownerId ??= ''
     old.personalActivity ??= false
+    old.recordOnly ??= false
+    old.role ??= old.recordOnly ? 'record' : 'active'
     const c = { ...old }
     for (const [k, v] of Object.entries(data)) {
       if (!Object.hasOwn(old, k) || ['id', 'digest'].includes(k) || typeof v !== typeof old[k])
         throw Error('数据源字段无效 ' + k)
       c[k] = v
     }
+    if (!Object.hasOwn(data,'role') && Object.hasOwn(data,'recordOnly')) c.role = data.recordOnly ? 'record' : 'active'
+    c.recordOnly = c.role !== 'active'
     if (
+      !['active','record','context'].includes(c.role) ||
       c.ownerId !== c.ownerId.trim() || c.ownerId.length > 128 ||
       !c.name.trim() ||
       !['push', 'pull'].includes(c.mode) ||
@@ -337,7 +342,7 @@ module.exports = function (ctx) {
       .sort((a, b) => a.order - b.order)
   every(() => {
     for (const c of list())
-      if (c.enabled && c.mode === 'pull' && !pulls.has(c.id) && !(due.get(c.id) > Date.now()))
+      if (c.enabled && c.mode === 'pull' && !ctx.collectRoundOpen?.([c.id]) && !pulls.has(c.id) && !(due.get(c.id) > Date.now()))
         ctx.track(() => pull(c.id)).catch((error) => problem(c.id, c.root, error))
   })
   register('receiver.list', list)

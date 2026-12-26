@@ -144,7 +144,7 @@ test('access levels map to Agent tool and sandbox flags', () => {
   const read = claude({ access: 'read', dirs: ['/skill'] })
   assert.ok(read.includes('Read,Grep,Glob') && read.includes('/skill') && !read.includes('bypassPermissions'))
   const write = claude({ access: 'write', allowedTools: ['Bash(multica *)'] })
-  assert.ok(write.includes('Read,Grep,Glob,Bash(multica *)') && write.includes('dontAsk'))
+  assert.ok(write.includes('bypassPermissions') && write.some((x) => String(x).includes('guard-hook.js')) && !write.includes('dontAsk'))
   assert.equal(codex({ access: 'read' })[2], 'read-only')
   assert.equal(codex({ access: 'write' })[2], 'workspace-write')
 })

@@ -2275,7 +2275,9 @@ async function boot() {
   $('#loopOptions').innerHTML = configs
     .map((c, i) => '<label><input type="checkbox" value="' + i + '">' + c.name + '</label>')
     .join('')
+  const updateImpact=mountImpact(monitor?.call,live,()=>configs.filter((_,i)=>selectedLoops.has(i)))
   function showSelection() {
+    updateImpact()
     const count = selectedLoops.size,
       full = count === configs.length
     multi = count > 1

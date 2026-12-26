@@ -36,8 +36,10 @@ class OkLoopDown(Exception):
 def core(action, *args):
     cmd = ['node', OKLOOP, 'core', action, *args]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
-        j = json.loads(out)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if proc.returncode or not proc.stdout.strip():
+            raise OkLoopDown((proc.stderr or proc.stdout or 'CLI 没有返回数据')[:500])
+        j = json.loads(proc.stdout)
     except Exception as e:
         raise OkLoopDown(str(e))
     if not j.get('ok'):
@@ -104,7 +106,8 @@ def window(start, end):
     out = {'from': fmt(start), 'to': fmt(end), 'loops': []}
     total = 0
     for l in core('flow.list'):
-        tasks = core('work.list', l['id'])
+        report = core('report.summary', l['id'], '--json', json.dumps({'from':start,'to':end}))['loops'][0]
+        tasks = report['tasks']
         names = {x.get('key'): x.get('name') for x in l.get('taskTypes') or []}
         def inwin(ms):
             return ms is not None and start <= ms < end
@@ -115,7 +118,7 @@ def window(start, end):
                     'status': t['status'], 'time': fmt(t.get('finished_at') or t.get('updated_at')),
                     'result': title(t.get('result')) if t.get('result') else ''}
         by = lambda s: [item(t) for t in finished if t['status'] == s]
-        runs = [r for r in core('flow.history', l['id']) if inwin(r.get('started'))]
+        runs = report['stages']
         stage = {}
         for r in runs:
             s = stage.setdefault(r['stage'], {'runs': 0, 'failed': 0})
@@ -128,6 +131,8 @@ def window(start, end):
             'rejected': by('rejected'), 'cancelled': by('cancelled'),
             'newWaitingHitl': [item(t) for t in created if t['status'] == 'waiting_hitl'],
             'stageRuns': stage,
+            'timeline': [{'id': x['id'], 'at': fmt(x['at']), 'title': x['title'], 'detail': x['detail'][:200]} for x in report['timeline'][-50:]],
+            'sources': report['sources'],
         }
         total += len(created) + len(finished)
         out['loops'].append(row)

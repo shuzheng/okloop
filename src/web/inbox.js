@@ -167,6 +167,12 @@ const OkInbox = (() => {
       leave(el, 'later')
     }
     const note = el.querySelector('.sheetNote')
+    if(item.risk){
+      el.querySelector('[data-act=approve]').textContent='单次安全授权'
+      el.querySelector('.sheetText').insertAdjacentHTML('beforeend','<pre>'+esc(item.risk.operation)+'</pre>')
+      note.hidden=true
+      el.querySelector('.sheetRule')?.remove()
+    }
     note.onkeydown = (e) => {
       if (e.key === 'Enter' && !e.isComposing) el.querySelector('[data-act=approve]').click()
     }

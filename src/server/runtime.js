@@ -121,8 +121,12 @@ async function host(home, port) {
   const lock = acquire(home, 'instance.lock', 0)
   const store = open(home)
   const agents = require('./runner').runner(store.sql)
-  const jobs = require('./scheduler').scheduler(store.sql, agents)
-  const core = require('./core').core(store.sql, agents)
+  let core
+  const jobs = require('./scheduler').scheduler(store.sql, agents, Date.now, {
+    roundClosed: ids => core?.afterCollectRound(ids),
+    wake:()=>core.wake(),
+  })
+  core = require('./core').core(store.sql, agents, { collectRoundOpen: ids => jobs.roundOpen(ids) })
   const token = authKey(home)
   let stopping = false
   let watchTimer, pruneTimer

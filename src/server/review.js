@@ -45,7 +45,7 @@ module.exports = function review({ query, one, exec }) {
       FROM phase_runs WHERE loop_id=? AND stage='analyze' AND status='succeeded' AND rowid>?`, c.id)
     for (const source of c.sourceIds)
       add('events', source, `SELECT e.rowid seq,${eventFields} FROM events e JOIN datasources s
-        ON s.id=e.datasource_id WHERE e.datasource_id=? AND e.rowid>?
+        ON s.id=e.datasource_id WHERE e.datasource_id=? AND coalesce(json_extract(s.config_json,'$.role'),'')!='context' AND e.rowid>?
         AND NOT EXISTS (SELECT 1 FROM event_batches b WHERE b.datasource_id=e.datasource_id AND b.finished_at IS NULL)`, source, event)
     let remaining = 22000
     let progress

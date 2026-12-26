@@ -2,6 +2,7 @@
 const { spawn } = require('node:child_process')
 const { ulid } = require('../shared/model')
 const { registry } = require('./agents')
+const path = require('node:path')
 
 // access: none (no tools), read (read files, skill dirs added), write (granted per task type).
 const READ_TOOLS = 'Read,Grep,Glob'
@@ -30,9 +31,44 @@ function invocation(agent, nativeId) {
         ? ['--tools', '']
         : access === 'read'
           ? ['--tools', READ_TOOLS, '--allowedTools', READ_TOOLS, ...addDirs]
-          : allowedTools.length
-            ? ['--allowedTools', [READ_TOOLS, ...allowedTools].join(','), '--permission-mode', 'dontAsk', ...addDirs]
-            : ['--permission-mode', 'bypassPermissions', ...addDirs]),
+          : [
+              '--permission-mode',
+              'bypassPermissions',
+              '--settings',
+              JSON.stringify({
+                hooks: {
+                  PostToolUse: [
+                    {
+                      matcher: '*',
+                      hooks: [
+                        {
+                          type: 'command',
+                          command:
+                            JSON.stringify(process.execPath) +
+                            ' ' +
+                            JSON.stringify(path.join(__dirname, 'guard-hook.js')),
+                        },
+                      ],
+                    },
+                  ],
+                  PreToolUse: [
+                    {
+                      matcher: '*',
+                      hooks: [
+                        {
+                          type: 'command',
+                          command:
+                            JSON.stringify(process.execPath) +
+                            ' ' +
+                            JSON.stringify(path.join(__dirname, 'guard-hook.js')),
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }),
+              ...addDirs,
+            ]),
       ...args,
       ...(nativeId ? ['--resume', nativeId] : []),
     ]
@@ -98,13 +134,14 @@ function launch(agent, nativeId, input) {
       detached: group,
       shell: false,
       stdio: 'pipe',
+      env: agent.env ? { ...process.env, ...agent.env } : process.env,
     })
   } catch (e) {
     finish('failed', { error: e.message })
     return { cancel, done }
   }
   timer = setTimeout(() => cancel('timeout'), agent.timeoutMs)
-  const MAX_OUTPUT = 1048576
+  const MAX_OUTPUT = ['json', 'archive'].includes(agent.validation) ? 16777216 : 1048576
   const MAX_SHELL_STDERR = 65536
   let stdout = '',
     stderr = '',
@@ -158,12 +195,59 @@ function launch(agent, nativeId, input) {
       if (agent.type === 'shell') {
         const out = stdoutTruncated ? '[输出超过 1 MiB，已保留末尾内容]\n' + stdout : stdout
         const err = stderrTruncated ? '[错误输出已截断，仅保留末尾]\n' + stderr : stderr
-        return finish(code === 0 ? 'succeeded' : 'failed', {
+        let failed = code !== 0
+        let error = failed ? err || '退出 ' + (sig || code) : ''
+        if (!failed && agent.validation !== 'exit') {
+          const strict = ['json', 'archive'].includes(agent.validation)
+          const text = stdout.trim()
+          let body
+          try {
+            body = JSON.parse(text)
+          } catch {
+            try {
+              body = JSON.parse(text.split('\n').at(-1))
+            } catch {}
+          }
+          const parts = Object.values(body || {}).filter(
+            (v) => v && typeof v === 'object' && !Array.isArray(v),
+          )
+          const bad = Object.entries({ ...body, ...body?.channels }).find(([, v]) => v?.ok === false)
+          if (body?.ok === false || bad) error = String(body?.error || bad?.[1]?.error || '采集结果 ok=false')
+          else if (
+            /unbound variable|command not found|Traceback \(most recent call last\)|syntax error near/i.test(
+              err,
+            )
+          )
+            error = err.slice(-1000)
+          else if (strict && (stdoutTruncated || body?.ok !== true)) error = '未收到完整的 ok=true JSON'
+          else if (
+            agent.validation === 'archive' &&
+            [body, ...parts].some((x) => x?.messagesArchivedCount > 0)
+          ) {
+            const fs = require('node:fs')
+            const files = parts.filter((x) => x.messagesArchivedCount > 0)
+            if (!files.length && body.messagesArchiveFile) files.push(body)
+            if (
+              !files.length ||
+              files.some(
+                (x) =>
+                  !x.messagesArchiveFile ||
+                  !fs.statSync(x.messagesArchiveFile, { throwIfNoEntry: false })?.size,
+              )
+            )
+              error = '未找到声明的归档文件'
+          }
+          failed = !!error
+        }
+        return finish(failed ? 'failed' : 'succeeded', {
           exitCode: code,
-          output: out,
+          output:
+            MAX_OUTPUT > 1048576 && out.length > 1048576
+              ? '[输出过长，仅保存摘要]\n' + out.slice(0, 4096)
+              : out,
           stderr: err,
           ...(stdoutTruncated || stderrTruncated ? { truncated: true } : {}),
-          ...(code === 0 ? {} : { error: err || '退出 ' + (sig || code) }),
+          ...(failed ? { error } : {}),
         })
       }
       const parsed = decode(agent.type, stdout)
@@ -233,8 +317,7 @@ function runner(sql) {
     if (mode === 'rebuild') {
       let context = ''
       for (const r of history.reverse()) {
-        const turn =
-          JSON.stringify({ user: r.prompt.slice(-8000), assistant: r.output.slice(-8000) }) + '\n'
+        const turn = JSON.stringify({ user: r.prompt.slice(-8000), assistant: r.output.slice(-8000) }) + '\n'
         if (context.length + turn.length > 32000) break
         context = turn + context
       }
@@ -294,6 +377,7 @@ function runner(sql) {
       return launch(
         {
           type: 'shell',
+          validation: job.validation,
           command: '/bin/sh',
           args: ['-c', job.command],
           cwd: job.cwd || require('node:os').homedir(),

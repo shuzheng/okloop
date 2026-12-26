@@ -238,7 +238,7 @@ test('execution is a queue with routing by task type and automatic retry', async
     t,
     `if(p.stage==='execute'){
        const fail=p.task.content==='flaky'&&p.task.attempt<2
-       reply({status:fail?'failed':'succeeded',result:(p.taskType?.key||'none')+':'+p.idempotencyKey.startsWith('okloop-')+':'+p.task.attempt})
+       reply({status:fail?'failed':'succeeded',noEffect:fail,evidence:fail?[]:[{type:'issue',id:'test',receipt:'created'}],result:(p.taskType?.key||'none')+':'+p.idempotencyKey.startsWith('okloop-')+':'+p.task.attempt})
      }else reply({decisions:p.events.map(e=>({action:'CREATE',key:e.content,type:e.content==='flaky'?'issue':e.content==='odd'?'made_up':'note',content:e.content,confirm:false,reason:'r',eventIds:[e.ref]}))})`,
   )
   await assert.rejects(call('flow.update', loop.id, { taskTypes: [{ key: 'Bad', name: 'x' }] }), /任务类型/)
@@ -272,6 +272,9 @@ test('execution is a queue with routing by task type and automatic retry', async
   assert.match(saved.taskRules, /\| 建 issue \|.*\| 无需确认 \| 可写 \| `Bash\(multica \*\)` \|/)
   await assert.rejects(call('flow.update', loop.id, { taskRules: '| 规则 | 人工确认 |\n|---|---|\n| x | 偶尔 |' }), /第 3 行/)
   await call('flow.update', loop.id, { taskRules: '| 规则 | 什么时候用 | 人工确认 |\n|---|---|---|\n| 记录 | 随手记 | 无需确认 |\n\n先查重' })
+  const kept = (await call('flow.list')).find((x) => x.id === loop.id)
+  await call('flow.update', loop.id, { taskTypes: kept.taskTypes })
+  assert.match((await call('flow.list')).find((x) => x.id === loop.id).taskRules, /先查重/)
   const next = (await call('flow.list')).find((x) => x.id === loop.id)
   assert.deepEqual(next.taskTypes.map((x) => [x.name, x.confirm, x.access]), [['记录', 'never', 'none']])
   // 人可以把待确认任务改归到另一条规则，权限跟着规则走
@@ -400,4 +403,37 @@ test('apply records skipped outcome on duplicate CREATE and non-editable UPDATE/
   const r4 = await call('flow.analyze', loop.id)
   assert.equal(r4.decisions[0].outcome, 'skipped')
   assert.match(r4.decisions[0].note, /无法取消/)
+})
+
+test('record-only sources do not create tasks', async (t) => {
+  const { call, loop, source, sql, core } = await flow(
+    t,
+    `reply({decisions:[{action:'CREATE',key:'k',content:p.events[0].content,confirm:false,eventIds:['E1'],reason:'r'}]})`,
+  )
+  await call('receiver.update', source.id, { recordOnly: true })
+  core.push(source.id, JSON.stringify({ text: 'merged', id: 'g1', senderId: 7 }), 'Bearer ' + source.token)
+  const r = await call('flow.analyze', loop.id)
+  assert.equal(r.decisions[0].outcome, 'skipped')
+  assert.match(r.decisions[0].note, /只作记录/)
+  assert.equal(sql.prepare('SELECT count(*) n FROM tasks').get().n, 0)
+  assert.equal((await call('flow.cursors', loop.id))[0].seq, 1)
+})
+
+test('analysis continues the same loop session and sees recent execution results', async (t) => {
+  const { call, push, loop, sql } = await flow(
+    t,
+    `reply({decisions:p.events.map(e=>({action:'IGNORE',key:e.id,reason:(p.outcomes||[]).map(o=>o.result).join(',')||'none',eventIds:[e.ref],content:'x',confirm:false}))})`,
+  )
+  push('first', 's1')
+  await call('flow.analyze', loop.id)
+  const first = sql.prepare("SELECT session_id FROM agent_runs ORDER BY rowid DESC LIMIT 1").get().session_id
+  sql.prepare(
+    "INSERT INTO tasks(id,loop_id,skill,content,status,created_at,updated_at,result,task_key) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).run('done1', loop.id, sql.prepare('SELECT skill_id FROM flow_config WHERE id=?').get(loop.id).skill_id, '已回复', 'succeeded', Date.now(), Date.now(), '已在企信回复：我看下', 'done-key')
+  push('second', 's2')
+  const again = await call('flow.analyze', loop.id)
+  const second = sql.prepare("SELECT session_id, body FROM agent_runs ORDER BY rowid DESC LIMIT 1").get()
+  assert.equal(second.session_id, first)
+  assert.match(again.decisions[0].reason, /我看下/)
+  assert.equal(sql.prepare('SELECT turns FROM loop_sessions WHERE loop_id=?').get(loop.id).turns, 2)
 })

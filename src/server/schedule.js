@@ -69,6 +69,9 @@ function validate(data, old, profiles) {
     intervalMs: 60000,
     cron: '',
     enabled: false,
+    collectRound: false,
+    sourceId: '',
+    validation: 'auto',
   }
   if (
     !data ||
@@ -84,6 +87,9 @@ function validate(data, old, profiles) {
   }
   if (!c.name.trim() || typeof c.enabled !== 'boolean' || !['skip', 'parallel'].includes(c.overlap))
     throw Error('请检查名称、启用状态和重叠策略')
+  if (typeof c.sourceId!=='string'||!['auto','json','archive','exit'].includes(c.validation)) throw Error('无效的采集配置')
+  if (c.validation==='archive' && (!c.sourceId || !c.collectRound)) throw Error('归档校验需要绑定采集轮次和数据源')
+  if (typeof c.collectRound !== 'boolean') throw Error('采集轮次只能是开或关')
   for (const [key, min, max] of [
     ['intervalMs', 1000, 31536000000],
     ['timeoutMs', 1, 3600000],

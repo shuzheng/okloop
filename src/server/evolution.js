@@ -203,7 +203,7 @@ module.exports = function (ctx) {
     const items = runs.n + logs.n
     const work = one(`SELECT count(*) n,min(e.ingested_at) t FROM loop_datasources l
       LEFT JOIN evolution_offsets o ON o.loop_id=l.loop_id AND o.stream=l.datasource_id
-      JOIN events e ON e.datasource_id=l.datasource_id AND e.rowid>coalesce(o.seq,0) WHERE l.loop_id=?
+      JOIN events e ON e.datasource_id=l.datasource_id AND e.rowid>coalesce(o.seq,0) WHERE l.loop_id=? AND e.datasource_id NOT IN (SELECT id FROM datasources WHERE json_extract(config_json,'$.role')='context')
       AND NOT EXISTS (SELECT 1 FROM event_batches b WHERE b.datasource_id=l.datasource_id AND b.finished_at IS NULL)`, c.id)
     const oldest = Math.min(runs.t ?? Infinity, logs.t ?? Infinity, work.t ?? Infinity)
     return { corrections, items, events: work.n, oldest, approval: needsApproval(c, personal.get(c.skillId)), maxWaitMs: c.evolveMaxWaitMs }
@@ -262,7 +262,7 @@ module.exports = function (ctx) {
     const groups = new Map(),
       seen = new Set()
     if (personal.get(c.skillId).root !== skill.root) throw Error('Skill 已变更')
-    const approval = needsApproval(c, skill)
+    let approval = needsApproval(c, skill)
     const result = atomic(() => {
       for (const l of lessons) {
         const topic = redact(l.topic, 200),
@@ -319,6 +319,7 @@ module.exports = function (ctx) {
           personal: preference,
         })
         if (ready) {
+          if(preference || /权限|安全策略|身份信息|凭据|授权|审批|个人偏好|persona|permission|security/i.test(file+' '+topic+' '+body))approval=true
           if (!groups.has(file)) groups.set(file, [])
           groups.get(file).push({ id, topic, body, evidence: ids, independent, links, heading: l.heading || '' })
         }

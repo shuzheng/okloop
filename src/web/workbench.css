@@ -6714,3 +6714,53 @@ header {
   border-color: color-mix(in srgb, var(--line) 55%, transparent);
   box-shadow: 0 10px 36px rgba(20, 28, 60, 0.06);
 }
+
+/* 工作成效 */
+#impact,.impactDialog{color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:12px}
+#impact{position:relative;margin:0 0 16px;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 8% 110%,color-mix(in srgb,var(--mint) 10%,transparent),transparent 42%),var(--surface)}
+#impact:before{content:"";position:absolute;top:0;left:0;width:100%;height:1px;background:linear-gradient(90deg,transparent,var(--hot),var(--iris),var(--blue),transparent);background-size:200% 100%;animation:impactBeam 9s linear infinite}
+@keyframes impactBeam{to{background-position:200% 0}}
+.impactHead,.impactHead strong,.impactPeriods,.impactTotal{display:flex;align-items:center;gap:10px}
+.impactHead{padding:11px 18px 4px;flex-wrap:wrap}
+.impactHead strong i{width:16px;height:16px;display:block;background:linear-gradient(45deg,var(--hot),var(--iris));clip-path:polygon(0 50%,20% 50%,38% 3%,63% 79%,74% 44%,100% 44%,100% 56%,82% 56%,62% 100%,38% 31%,27% 62%,0 62%)}
+.impactHead small{font:11px var(--mono);letter-spacing:2px;color:var(--iris)}
+.impactPeriods{margin-left:auto}
+.impactHead button,.impactGrid button,.impactExtra button{font-size:12px;color:var(--dim);padding:4px}
+.impactHead button:hover,.impactHead button[aria-pressed=true]{color:var(--hot);background:radial-gradient(ellipse 50% 1.5px at bottom,var(--hot),transparent)}
+.impactHead .askLoop{color:var(--iris);font-weight:600}
+.impactGrid,.impactExtra:not([hidden]){display:grid;grid-template-columns:1.35fr .75fr repeat(4,1fr);padding:6px 0 14px}
+.impactExtra:not([hidden]){grid-template-columns:repeat(auto-fit,minmax(154px,1fr));border-top:1px solid var(--line);row-gap:12px;padding-top:14px}
+.impactGrid button,.impactExtra button{text-align:left;position:relative;padding:2px clamp(10px,1.3vw,28px);border-left:1px solid var(--line);min-width:0}
+#impact button:hover{color:var(--text)}
+.impactGrid strong,.impactExtra strong{display:block;font:600 23px/1.4 var(--mono);color:var(--text);margin-top:4px}
+.impactGrid em{font:12px var(--mono);color:var(--dim)}
+.impactGrid .impactTotal{border:0}
+.impactTotal strong{font:600 13px/1.6 var(--mono);color:var(--mint)}
+.impactRing{position:relative;width:52px;aspect-ratio:1;flex:none;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--mint) var(--share),var(--iris) 0)}
+.impactRing:after{content:'';position:absolute;inset:-5px;border-radius:50%;background:repeating-conic-gradient(var(--dim) 0deg 1deg,transparent 1deg 10deg);mask:radial-gradient(transparent 62%,black 63%);animation:impactSpin 38s linear infinite}
+@keyframes impactSpin{to{transform:rotate(360deg)}}
+.impactRing b{border-radius:50%;background:var(--surface);width:45px;aspect-ratio:1;display:grid;place-items:center;font:600 18px var(--mono);color:var(--text)}
+.impactPlot{position:absolute;width:40%;height:32px;bottom:5px;right:9%;color:var(--tone);overflow:visible;stroke:none;fill:none}
+.impactPlot path:nth-of-type(2){stroke-dasharray:400;animation:impactTrace 1.7s ease-out}
+@keyframes impactTrace{from{stroke-dashoffset:400}}
+.impactGrid small{position:absolute;bottom:9px;right:10%;font-size:10px;color:var(--dim)}
+.impactExtra i{display:block;margin:5px 0;height:4px;background:repeating-linear-gradient(90deg,transparent 0 5px,var(--surface) 5px 7px),linear-gradient(90deg,var(--tone) var(--width),var(--line) 0)}
+.impactExtra strong{color:var(--tone);font-size:18px}
+.impactDialog{width:min(560px,94vw);padding:0}
+.impactDialog article{padding:24px}
+.impactDialog article>button{float:right;font-size:24px}
+.impactDialog p{color:var(--dim);font-size:13px}
+.impactDialog .impactPlot{position:static;width:100%;height:90px;color:var(--iris)}
+.impactDialog::backdrop{background:#07091896;backdrop-filter:blur(5px)}
+.impactDialog form{display:flex;flex-wrap:wrap;gap:8px}
+.impactDialog input,.impactDialog select{background:var(--bg);color:var(--text);padding:9px;border-radius:8px;border:1px solid var(--line);min-width:0}
+.impactDialog input{flex:1 1 200px}
+.impactDialog output,.sheetText pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1150px){.impactGrid{grid-template-columns:repeat(3,1fr);row-gap:16px}}
+@media(max-width:630px){.impactGrid{grid-template-columns:repeat(2,1fr)}.impactHead{padding:10px;gap:5px}.impactHead small{display:none}.impactGrid strong{font-size:18px}.impactTotal strong{font-size:11px}.impactRing{width:40px}.impactRing b{width:34px;font-size:14px}.impactGrid small{font-size:9px}.impactGrid button{padding-left:10px}}
+@media(prefers-reduced-motion:reduce){#impact:before,.impactRing:after,.impactPlot path{animation:none!important}}
+.completionBars{align-self:stretch;display:flex;flex:1;align-items:end;gap:2px;max-width:100px;padding:8px 0}
+.completionBars i{flex:1;border-radius:2px;background:linear-gradient(var(--mint),color-mix(in srgb,var(--mint) 20%,transparent));transform-origin:bottom;animation:impactRise .55s ease-out}
+@keyframes impactRise{from{transform:scaleY(.08)}}
+@media(max-width:1400px){.completionBars{display:none}}
+@media(prefers-reduced-motion:reduce){#impact:before,.impactRing:after,.completionBars i,.impactPlot path:nth-of-type(2){animation:none}}
